@@ -191,6 +191,15 @@ export const startSsi = async (protocol) => {
   subscriptions.push(zebra.addListener('onLog', (event) => {
     const stamp = new Date().toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
     sdkLog = [...sdkLog, `${stamp} ${event?.message || ''}`].slice(-12);
+    // Automat modułu natywnego zestawił sesję (LE: SUCCESS bez zdarzenia „sesja zestawiona”, 30.11.2026) - od tej chwili
+    // czytnik jest połączony i JS NIE łączy drugi raz: drugie zestawienie na żywej sesji LE psuło kanał danych
+    // (kody nie dochodziły, czytnik piszczał błędem), a SDK nie pokazywało sesji na listach
+    const auto = /^auto-connect\((\d+)\) -> DCSSDK_RESULT_SUCCESS$/.exec(event?.message || '');
+    if (auto && !connectedScanner) {
+      const id = Number(auto[1]);
+      markConnected(availableScanners.find((item) => item.id === id) || { id, name: '', model: '', connectionType: '' }, 'automat modułu');
+      return;
+    }
     notifyState();
   }));
   try {

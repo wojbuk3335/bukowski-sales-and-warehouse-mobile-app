@@ -144,6 +144,14 @@ test('Bluetooth LE (30.11.2026): SDK SUCCESS bez zdarzenia = połączony; automa
   expect(mockNative.stop).toHaveBeenCalled();
   expect(mockNative.start).toHaveBeenCalledWith('ble');
   expect(zebraSsi.getState().log.at(-1)).toMatch(/Odśwież: SDK i wyszukiwanie czytnika od nowa/);
+  // automat modułu natywnego zgłasza SUCCESS w liniach SDK (bez zdarzenia) = połączony, JS nie łączy drugi raz
+  listeners.onScannerAppeared({ id: 1, name: 'DS2278 26195523703468', model: '', connectionType: 'DCSSDK_CONNTYPE_BT_LE' });
+  listeners.onLog({ message: 'auto-connect(1) -> DCSSDK_RESULT_SUCCESS' });
+  expect(zebraSsi.getState().scanner).toMatchObject({ id: 1, name: 'DS2278 26195523703468' });
+  expect(zebraSsi.getState().scanLog.at(-1).text).toMatch(/połączono \(automat modułu\)/);
+  await tick();
+  expect(mockNative.connect).not.toHaveBeenCalled();
+  listeners.onSessionTerminated({ id: 1 });
   // drugi czytnik się pojawia, gdy już jest połączony - bez łączenia (jeden naraz)
   listeners.onSessionEstablished({ id: 1, name: 'DS2278', model: '' });
   listeners.onScannerAppeared({ id: 2, name: 'DS2278 999', model: '' });
