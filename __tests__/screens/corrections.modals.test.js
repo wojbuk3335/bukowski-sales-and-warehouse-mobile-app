@@ -224,7 +224,7 @@ describe('CorrectionsList modals', () => {
         return createResponse(stateData);
       }
       if (url.includes('/state/barcode/') && options.method === 'DELETE') {
-        return createResponse({});
+        return createResponse({ correctionResolved: true }); // serwer potwierdza rozliczenie korekty (od 24.11.2026 bez tego ekran nie pokazuje sukcesu)
       }
       if (url.includes(`/corrections/${correction._id}`) && options.method === 'PUT') {
         return createResponse({});
@@ -296,7 +296,7 @@ describe('CorrectionsList modals', () => {
         return createResponse(stateData);
       }
       if (url.includes('/state/barcode/') && options.method === 'DELETE') {
-        return createResponse({});
+        return createResponse({ correctionResolved: true }); // serwer potwierdza rozliczenie korekty (od 24.11.2026 bez tego ekran nie pokazuje sukcesu)
       }
       if (url.includes(`/corrections/${correction._id}`) && options.method === 'PUT') {
         return createResponse({});
