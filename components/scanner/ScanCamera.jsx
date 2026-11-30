@@ -14,7 +14,7 @@ import { appAlert } from "../../services/appAlert";
 import Logger from "../../services/logger";
 import { getInputMode, setInputMode, getKeepAwake, setKeepAwake, splitScannerInput, cleanScannerCode } from "./scannerInputMode"; // czytnik Bluetooth
 import { loadScreenCapture, SCREEN_CAPTURE_PROTECTION_PAUSED } from "../../services/screenCapture"; // zrzuty ekranu dozwolone w panelu czytnika (diagnostyka)
-import { isSsiAvailable, startSsi, onBarcode as onSsiBarcode, onStateChange as onSsiStateChange, getState as getSsiState, pairingBarcodePng, getSavedBtAddress, saveBtAddress, isValidBtAddress, refreshStatus as refreshSsiStatus, connectScanner as connectSsiScanner, noteBarcode as noteSsiBarcode, clearScanLog as clearSsiScanLog, scanLogText as ssiScanLogText, loadFeedbackEnabled as loadSsiFeedback, setFeedbackEnabled as setSsiFeedback } from "../../services/zebraSsi"; // czytnik Zebra (SSI, 12.11.2026)
+import { isSsiAvailable, startSsi, getSavedProtocol as getSavedSsiProtocol, onBarcode as onSsiBarcode, onStateChange as onSsiStateChange, getState as getSsiState, pairingBarcodePng, getSavedBtAddress, saveBtAddress, isValidBtAddress, refreshStatus as refreshSsiStatus, connectScanner as connectSsiScanner, noteBarcode as noteSsiBarcode, clearScanLog as clearSsiScanLog, scanLogText as ssiScanLogText, loadFeedbackEnabled as loadSsiFeedback, setFeedbackEnabled as setSsiFeedback } from "../../services/zebraSsi"; // czytnik Zebra (SSI, 12.11.2026)
 
 // Podtrzymanie ekranu w trybie czytnika (expo-keep-awake jest w Expo; gdy modułu brak - bez podtrzymania)
 const keepAwakeModule = () => {
@@ -136,7 +136,7 @@ const ScanCamera = ({
   const [ssiState, setSsiState] = useState(() => getSsiState());
   const [ssiStarting, setSsiStarting] = useState(false);
   const [ssiPairing, setSsiPairing] = useState(null); // null | { png, needsAddress, address, error, protocol, factoryDefaults }
-  const [ssiProtocol, setSsiProtocol] = useState("classic"); // 'classic' (DS2278, SSI cradle host) albo 'ble'; zapamiętany w telefonie
+  const [ssiProtocol, setSsiProtocol] = useState("ble"); // 'ble' (domyślnie od 30.11.2026) albo 'classic'; zapamiętany w telefonie
   const [ssiLastCode, setSsiLastCode] = useState("");
   const [ssiLogOpen, setSsiLogOpen] = useState(false); // dziennik skanów (diagnostyka rozjazdów, 20.11.2026)
   useEffect(() => {
@@ -145,6 +145,9 @@ const ScanCamera = ({
     setSsiStarting(true);
     startSsi().finally(() => { if (!cancelled) setSsiStarting(false); });
     loadSsiFeedback?.().catch?.(() => {});
+    // zapisany tryb do panelu (30.11.2026): bez tego „Paruj czytnik” otwierało się zawsze w Classic i PRZESTAWIAŁO SDK
+    // z powrotem na Classic, choć czytnik był po kodzie LE - telefon widział czujnik tętna, a czytnika nie
+    getSavedSsiProtocol?.().then?.((saved) => { if (!cancelled && saved) setSsiProtocol(saved); }).catch?.(() => {});
     const unsubscribeState = onSsiStateChange((state) => { if (!cancelled) setSsiState(state); });
     const barcodeSub = onSsiBarcode((event) => {
       const raw = String(event?.data ?? "").trim();
@@ -510,9 +513,14 @@ const ScanCamera = ({
               ? `● Połączony: ${scanner.name || scanner.model || "czytnik"}`
               : ssiStarting ? "● Uruchamiam…" : "● Czytnik niepołączony - naciśnij spust czytnika"}
           </Text>
+          <Text style={[bt.hint, { fontSize: 11 }]} testID="ssi-protocol">Tryb: {(ssiState.protocol || ssiProtocol) === "classic" ? "Bluetooth Classic" : "Bluetooth LE"} (zmiana w oknie parowania)</Text>
           <Text style={bt.hint}>
             {enabled
-              ? (scanner ? `${hint || "Naciśnij spust czytnika na metce. Kod przyjęty = krótki pisk, odrzucony = długi niski."}` : "Czytnik sam łączy się z telefonem (telefon nie może zacząć). Naciśnij spust czytnika i odczekaj do 10 s. Jeśli dalej nic - „Paruj czytnik” i zeskanuj kod z ekranu.")
+              ? (scanner
+                ? `${hint || "Naciśnij spust czytnika na metce. Kod przyjęty = krótki pisk, odrzucony = długi niski."}`
+                : (ssiState.protocol || ssiProtocol) === "classic"
+                  ? "Czytnik sam łączy się z telefonem (telefon nie może zacząć). Naciśnij spust czytnika i odczekaj do 10 s. Jeśli dalej nic - „Paruj czytnik” i zeskanuj kod z ekranu."
+                  : "Telefon sam szuka czytnika. Naciśnij spust czytnika i odczekaj do 20 s. Jeśli dalej nic - „Paruj czytnik” i zeskanuj kod LE z ekranu.")
               : "Czytnik wstrzymany - zamknij formularz, żeby skanować dalej."}
           </Text>
           {!!ssiLastCode && <Text style={bt.last} testID="ssi-last">Ostatni odczyt: {ssiLastCode}</Text>}

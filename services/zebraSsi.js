@@ -31,7 +31,11 @@ let connectedScanner = null; // { id, name, model } albo null
 let lastError = ''; // dlaczego SDK nie działa (brak zgody na Bluetooth, błąd modułu) - widoczne na ekranie (12.11.2026)
 let availableScanners = []; // czytniki, które SDK widzi (po parowaniu), ale sesja jeszcze nie powstała - [{ id, name, model }]
 let sdkLog = []; // ostatnie komunikaty z modułu (wyniki wywołań SDK) - widoczne na ekranie czytnika
-let currentProtocol = 'classic'; // tryb zapisany (wybór użytkownika)
+// Tryb domyślny: Bluetooth LE (30.11.2026). Classic („cradle host”) na Galaxy S25+: czytnik łączył się, ale telefon nie
+// potwierdzał kodów (4 długie niskie piski = błąd transmisji) i łącze padało po 30 s; w LE telefon sam znajduje czytnik
+// i zestawia sesję (SUCCESS). Zapisany wybór użytkownika ma pierwszeństwo.
+export const DEFAULT_PROTOCOL = 'ble';
+let currentProtocol = DEFAULT_PROTOCOL; // tryb zapisany (wybór użytkownika)
 let runningProtocol = ''; // tryb, w którym SDK faktycznie działa ('' = nie działa)
 export const PROTOCOL_KEY = 'zebra-ssi-protocol';
 const stateListeners = new Set();
@@ -128,7 +132,7 @@ let subscriptions = [];
 const unsubscribeAll = () => { subscriptions.forEach((sub) => sub.remove()); subscriptions = []; };
 
 export const getSavedProtocol = async () => {
-  try { const value = await AsyncStorage.getItem(PROTOCOL_KEY); return value === 'ble' ? 'ble' : 'classic'; } catch (error) { return 'classic'; }
+  try { const value = await AsyncStorage.getItem(PROTOCOL_KEY); return value === 'classic' ? 'classic' : value === 'ble' ? 'ble' : DEFAULT_PROTOCOL; } catch (error) { return DEFAULT_PROTOCOL; }
 };
 export const saveProtocol = async (protocol) => {
   currentProtocol = protocol === 'ble' ? 'ble' : 'classic';
@@ -323,8 +327,8 @@ export const startSsiIfUsedBefore = async () => {
 // parowanie z tym samym telefonem jest szybkie i bez okienka Androida; true = SET_FACTORY_DEFAULTS, czytnik kasuje
 // wszystko (także klucz telefonu) - Android ma wtedy stare sparowanie ze starym kluczem i parowanie potrafi padać
 // godzinami, aż ktoś „zapomni” czytnik w Bluetooth telefonu. Reset tylko na wyraźne życzenie z okna parowania.
-export const pairingBarcodePng = async ({ btAddress = '', factoryDefaults = false, protocol = 'classic' } = {}) => {
-  const wanted = protocol === 'ble' ? 'ble' : 'classic';
+export const pairingBarcodePng = async ({ btAddress = '', factoryDefaults = false, protocol = DEFAULT_PROTOCOL } = {}) => {
+  const wanted = protocol === 'classic' ? 'classic' : 'ble';
   await saveProtocol(wanted);
   if (!(await startSsi(wanted))) return null; // SDK w trybie zgodnym z kodem parowania
   try {

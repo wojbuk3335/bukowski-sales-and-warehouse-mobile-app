@@ -25,6 +25,7 @@ const ssi = {
 jest.mock('../../services/zebraSsi', () => ({
   isSsiAvailable: () => ssi.available,
   startSsi: jest.fn(() => Promise.resolve(true)),
+  getSavedProtocol: jest.fn(() => Promise.resolve(ssi.savedProtocol || 'ble')),
   onBarcode: jest.fn((handler) => { ssi.barcodeHandler = handler; return { remove: jest.fn(() => { ssi.barcodeHandler = null; }) }; }),
   onStateChange: jest.fn((handler) => { ssi.stateHandler = handler; return () => { ssi.stateHandler = null; }; }),
   getState: () => ssi.state,
@@ -88,7 +89,7 @@ test('parowanie: SDK nie zna adresu Bluetooth telefonu → wpisanie adresu → k
   const screen = await openSsi();
   fireEvent.press(screen.getByTestId('ssi-pair'));
   const input = await screen.findByTestId('ssi-bt-address');
-  expect(pairingBarcodePng).toHaveBeenCalledWith({ btAddress: '', factoryDefaults: false, protocol: 'classic' }); // bez resetu czytnika (30.11.2026)
+  expect(pairingBarcodePng).toHaveBeenCalledWith({ btAddress: '', factoryDefaults: false, protocol: 'ble' }); // domyślnie LE, bez resetu czytnika (30.11.2026)
 
   fireEvent.changeText(input, 'zly adres');
   fireEvent.press(screen.getByTestId('ssi-bt-address-save'));
@@ -99,17 +100,29 @@ test('parowanie: SDK nie zna adresu Bluetooth telefonu → wpisanie adresu → k
   fireEvent.press(screen.getByTestId('ssi-bt-address-save'));
   await waitFor(() => expect(screen.getByTestId('ssi-pairing-image')).toBeTruthy());
   expect(saveBtAddress).toHaveBeenCalledWith('AA:BB:CC:DD:EE:FF');
-  expect(pairingBarcodePng).toHaveBeenLastCalledWith({ btAddress: 'AA:BB:CC:DD:EE:FF', factoryDefaults: false, protocol: 'classic' });
+  expect(pairingBarcodePng).toHaveBeenLastCalledWith({ btAddress: 'AA:BB:CC:DD:EE:FF', factoryDefaults: false, protocol: 'ble' });
 
-  // przełączenie na Bluetooth LE buduje kod od nowa tym protokołem
-  fireEvent.press(screen.getByTestId('ssi-protocol-ble'));
-  await waitFor(() => expect(pairingBarcodePng).toHaveBeenLastCalledWith({ btAddress: 'AA:BB:CC:DD:EE:FF', factoryDefaults: false, protocol: 'ble' }));
+  // przełączenie na Bluetooth Classic buduje kod od nowa tym protokołem
+  fireEvent.press(screen.getByTestId('ssi-protocol-classic'));
+  await waitFor(() => expect(pairingBarcodePng).toHaveBeenLastCalledWith({ btAddress: 'AA:BB:CC:DD:EE:FF', factoryDefaults: false, protocol: 'classic' }));
 
   // reset fabryczny czytnika tylko z linku (30.11.2026): zwykły kod zachowuje klucz Bluetooth telefonu w czytniku
   fireEvent.press(screen.getByTestId('ssi-factory-reset'));
-  await waitFor(() => expect(pairingBarcodePng).toHaveBeenLastCalledWith({ btAddress: 'AA:BB:CC:DD:EE:FF', factoryDefaults: true, protocol: 'ble' }));
+  await waitFor(() => expect(pairingBarcodePng).toHaveBeenLastCalledWith({ btAddress: 'AA:BB:CC:DD:EE:FF', factoryDefaults: true, protocol: 'classic' }));
   await waitFor(() => expect(screen.getByTestId('ssi-factory-on')).toBeTruthy());
   expect(screen.queryByTestId('ssi-factory-reset')).toBeNull();
+});
+
+test('zapisany tryb (Classic) wchodzi do panelu i do okna parowania - „Paruj czytnik” nie przestawia SDK na inny tryb (30.11.2026)', async () => {
+  ssi.savedProtocol = 'classic';
+  try {
+    const screen = await openSsi();
+    await waitFor(() => expect(screen.getByTestId('ssi-protocol').props.children.join('')).toContain('Bluetooth Classic'));
+    fireEvent.press(screen.getByTestId('ssi-pair'));
+    await waitFor(() => expect(pairingBarcodePng).toHaveBeenCalledWith({ btAddress: '', factoryDefaults: false, protocol: 'classic' }));
+  } finally {
+    ssi.savedProtocol = '';
+  }
 });
 
 test('czytnik widoczny dla SDK, ale bez sesji: przycisk „Połącz” wywołuje connectScanner', async () => {
