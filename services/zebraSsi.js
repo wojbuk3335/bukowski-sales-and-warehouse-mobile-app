@@ -87,6 +87,36 @@ export const setFeedbackEnabled = async (on) => {
   return feedbackOn;
 };
 
+// Czytnik połączony wg list SDK: na liście aktywnych albo widoczny z active=true (id = null: którykolwiek)
+const activeFromStatus = (status, id = null) => {
+  const active = Array.isArray(status?.active) ? status.active : [];
+  const available = Array.isArray(status?.available) ? status.available : [];
+  const found = active.find((item) => id === null || item?.id === id) || available.find((item) => item?.active && (id === null || item?.id === id));
+  return found ? scannerInfo(found) : null;
+};
+const markConnected = (info, how) => {
+  connectedScanner = info;
+  lastError = '';
+  logScanEvent(`połączono${how ? ` (${how})` : ''}: ${info.name || info.model || info.id}`);
+  notifyState();
+};
+// Automat łączenia z opóźnieniem (30.11.2026): moduł natywny sam próbuje zestawić sesję z czytnikiem, który się
+// pojawił; druga próba z JS w tej samej chwili = dwie sesje naraz i zerwanie (build 20). Dlatego JS czeka chwilę,
+// sprawdza listy SDK i łączy tylko, gdy czytnik dalej nie jest aktywny.
+let connectDelayMs = 2000;
+export const __setConnectDelay = (ms) => { connectDelayMs = ms; };
+const connectLater = (scannerId) => {
+  setTimeout(async () => {
+    if (!started || connectedScanner) return;
+    try {
+      const status = await zebra.getStatus();
+      const active = activeFromStatus(status, scannerId);
+      if (active) { markConnected(active, 'automat SDK'); return; }
+    } catch (error) { /* brak stanu - próbujemy połączyć */ }
+    if (!connectedScanner) connectScanner(scannerId);
+  }, connectDelayMs);
+};
+
 export const getState = () => ({ available: isSsiAvailable(), started, scanner: connectedScanner, error: lastError, availableScanners, log: sdkLog, protocol: currentProtocol, scanLog, feedback: feedbackOn });
 const scannerInfo = (scanner) => ({ id: scanner?.id ?? -1, name: scanner?.name || '', model: scanner?.model || '', connectionType: scanner?.connectionType || '' });
 // SDK bez filtru pokazuje WSZYSTKIE sparowane urządzenia Bluetooth (zegarek, czujnik tętna…) - na liście zostają
@@ -147,8 +177,8 @@ export const startSsi = async (protocol) => {
     if (!isZebraScanner(info)) return; // zegarki, czujniki - nie pokazujemy
     availableScanners = [...availableScanners.filter((item) => item.id !== info.id), info];
     notifyState();
-    // automat: pierwszy czytnik Zebry bez sesji - łączymy sami (SDK w buildzie 21 próbował pierwsze urządzenie z listy)
-    if (!connectedScanner) connectScanner(info.id);
+    // automat: pierwszy czytnik Zebry bez sesji - łączymy sami, ale po chwili (moduł natywny próbuje pierwszy)
+    if (!connectedScanner) connectLater(info.id);
   }));
   subscriptions.push(zebra.addListener('onScannerDisappeared', (event) => {
     availableScanners = availableScanners.filter((item) => item.id !== (event?.id ?? -1));
@@ -169,7 +199,7 @@ export const startSsi = async (protocol) => {
     availableScanners = (Array.isArray(status?.available) ? status.available : []).map(scannerInfo).filter(isZebraScanner);
     notifyState();
     const first = availableScanners.find((item) => item.id !== connectedScanner?.id);
-    if (!connectedScanner && first) connectScanner(first.id);
+    if (!connectedScanner && first) connectLater(first.id);
     return true;
   } catch (error) {
     unsubscribeAll();
@@ -184,10 +214,14 @@ export const refreshStatus = async () => {
   if (!started) return getState();
   try {
     const status = await zebra.getStatus();
-    const active = Array.isArray(status?.active) ? status.active[0] : null;
-    connectedScanner = active ? scannerInfo(active) : connectedScanner;
-    availableScanners = (Array.isArray(status?.available) ? status.available : []).map(scannerInfo).filter(isZebraScanner);
-    if (!active && connectedScanner && !(status?.activeScannerId >= 0)) connectedScanner = null;
+    const active = activeFromStatus(status);
+    if (active) connectedScanner = active;
+    const available = Array.isArray(status?.available) ? status.available : [];
+    availableScanners = available.map(scannerInfo).filter(isZebraScanner);
+    // połączenie gaśnie tylko, gdy SDK WPROST pokazuje połączony czytnik jako nieaktywny; puste listy (LE w trakcie
+    // skanowania otoczenia) nie są dowodem rozłączenia - inaczej „Odśwież” gasił sesję LE i automat zrywał ją ponownym łączeniem
+    const listedInactive = connectedScanner && available.some((item) => item?.id === connectedScanner.id && !item?.active);
+    if (!active && listedInactive && !(status?.activeScannerId >= 0)) connectedScanner = null;
   } catch (error) {
     lastError = `Błąd odczytu stanu: ${error?.message || error}`;
   }
@@ -202,10 +236,23 @@ export const connectScanner = async (scannerId) => {
     const ok = await zebra.connect(scannerId);
     // SSI przez Bluetooth Classic („cradle host”): to CZYTNIK dzwoni do telefonu, telefon nie może zacząć sam - stąd
     // „Połącz” z telefonu prawie zawsze kończy się FAILURE (30.11.2026). Działa spust czytnika albo kod parowania.
-    if (!ok) lastError = `Telefon nie może sam połączyć czytnika ${scannerId} - w tym trybie to czytnik łączy się z telefonem. Naciśnij spust czytnika; jeśli po 10 s dalej nic, zeskanuj kod parowania („Paruj czytnik”).`;
-    else lastError = '';
-    notifyState();
-    return ok;
+    if (!ok) {
+      lastError = `Telefon nie może sam połączyć czytnika ${scannerId} - w tym trybie to czytnik łączy się z telefonem. Naciśnij spust czytnika; jeśli po 10 s dalej nic, zeskanuj kod parowania („Paruj czytnik”).`;
+      notifyState();
+      return false;
+    }
+    // Bluetooth LE (30.11.2026): sesję zestawia telefon, SDK odpowiada SUCCESS, ale zdarzenie „sesja zestawiona” NIE
+    // przychodzi - aplikacja pokazywała „niepołączony”, a kolejne „Połącz” zrywało żywą sesję. SUCCESS = połączony.
+    if (!connectedScanner || connectedScanner.id === scannerId) {
+      let status = null;
+      try { status = await zebra.getStatus(); } catch (error) { status = null; }
+      const info = activeFromStatus(status, scannerId) || availableScanners.find((item) => item.id === scannerId) || { id: scannerId, name: '', model: '', connectionType: '' };
+      markConnected(info, 'SDK: SUCCESS');
+    } else {
+      lastError = '';
+      notifyState();
+    }
+    return true;
   } catch (error) {
     lastError = `Błąd połączenia: ${error?.message || error}`;
     notifyState();

@@ -91,6 +91,7 @@ class ZebraSsiScannerModule : Module(), IDcsSdkApiDelegate {
       }
       val result = sdk.dcssdkEstablishCommunicationSession(scannerId)
       log("connect($scannerId) -> ${result.name}")
+      if (result == DCSSDKDefs.DCSSDK_RESULT.DCSSDK_RESULT_SUCCESS) rememberSession(scannerId)
       result == DCSSDKDefs.DCSSDK_RESULT.DCSSDK_RESULT_SUCCESS
     }
 
@@ -189,13 +190,30 @@ class ZebraSsiScannerModule : Module(), IDcsSdkApiDelegate {
     activeScannerId = -1
   }
 
+  // Bluetooth LE (30.11.2026): sesję zestawia telefon, SDK zwraca SUCCESS, ale dcssdkEventCommunicationSessionEstablished
+  // nie przychodzi - bez tego activeScannerId zostawał -1 (pisk i blokada skanowania nie działały, a kolejne
+  // łączenie zrywało sesję). SUCCESS = sesja: zapamiętujemy i zgłaszamy do JS tak samo jak zdarzenie SDK.
+  private fun rememberSession(scannerId: Int) {
+    if (activeScannerId == scannerId) return
+    val sdk = handler ?: return
+    val active = ArrayList<DCSScannerInfo>()
+    try { sdk.dcssdkGetActiveScannersList(active) } catch (error: Throwable) { /* lista pusta */ }
+    val info = active.firstOrNull { it.scannerID == scannerId }
+    activeScannerId = scannerId
+    lastScannerName = info?.scannerName ?: lastScannerName
+    log("sesja (SUCCESS bez zdarzenia): id=$scannerId $lastScannerName")
+    sendEvent("onSessionEstablished", if (info != null) scannerMap(info) else mapOf("id" to scannerId, "name" to lastScannerName, "model" to "", "serial" to "", "active" to true, "connectionType" to ""))
+  }
+
   private fun tryConnect(scannerId: Int) {
     val sdk = handler ?: return
     if (activeScannerId == scannerId) return // sesja już jest - ponowne nawiązywanie ją zrywało (build 20)
+    if (activeScannerId >= 0) return // jeden czytnik naraz - drugi nie zrywa sesji pierwszego
     Thread {
       try {
         val result = sdk.dcssdkEstablishCommunicationSession(scannerId)
         log("auto-connect($scannerId) -> ${result.name}")
+        if (result == DCSSDKDefs.DCSSDK_RESULT.DCSSDK_RESULT_SUCCESS) rememberSession(scannerId)
       } catch (error: Throwable) {
         log("auto-connect($scannerId) wyjątek: ${error.message}")
       }

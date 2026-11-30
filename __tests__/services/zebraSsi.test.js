@@ -24,6 +24,8 @@ const mockNative = {
 jest.mock('../../modules/zebra-ssi-scanner', () => ({ __esModule: true, default: mockNative, BEEP: mockNative.BEEP }));
 
 const zebraSsi = require('../../services/zebraSsi');
+zebraSsi.__setConnectDelay(0); // automat łączenia czeka chwilę na moduł natywny - w testach bez czekania
+const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
 
 beforeEach(async () => {
   jest.clearAllMocks();
@@ -51,8 +53,13 @@ test('start: pyta o uprawnienia Bluetooth (Android 12+), uruchamia SDK, stan po�
   expect(zebraSsi.getState().availableScanners).toEqual([]);
   listeners.onScannerAppeared({ id: 7, name: 'DS2278 26195523703468', model: '' }); // sparowany, bez sesji
   expect(zebraSsi.getState().availableScanners).toEqual([{ id: 7, name: 'DS2278 26195523703468', model: '', connectionType: '' }]);
-  expect(mockNative.connect).toHaveBeenCalledWith(7); // automat łączy tylko z czytnikiem Zebry
-  expect(await zebraSsi.connectScanner(7)).toBe(true);
+  await tick();
+  expect(mockNative.connect).toHaveBeenCalledWith(7); // automat (po chwili) łączy tylko z czytnikiem Zebry
+  // SUCCESS = połączony (LE nie daje zdarzenia „sesja zestawiona”, 30.11.2026)
+  expect(zebraSsi.getState().scanner).toMatchObject({ id: 7, name: 'DS2278 26195523703468' });
+  mockNative.connect.mockClear();
+  listeners.onSessionTerminated({ id: 7 });
+  expect(zebraSsi.getState().scanner).toBeNull();
   listeners.onScannerDisappeared({ id: 7 });
   expect(zebraSsi.getState().availableScanners).toEqual([]);
 
@@ -107,6 +114,30 @@ test('kod parowania: zapamiętany adres Bluetooth telefonu, walidacja postaci', 
   // reset fabryczny czytnika tylko na wyraźne życzenie (30.11.2026: SET_FACTORY_DEFAULTS kasował klucz telefonu, parowanie padało godzinami)
   await zebraSsi.pairingBarcodePng({ btAddress: 'AA:BB:CC:DD:EE:FF', protocol: 'ble', factoryDefaults: true });
   expect(mockNative.getPairingBarcodePng).toHaveBeenLastCalledWith({ protocol: 'ble', factoryDefaults: true, btAddress: 'AA:BB:CC:DD:EE:FF', width: 2400, height: 700 });
+});
+
+test('Bluetooth LE (30.11.2026): SDK SUCCESS bez zdarzenia = połączony; automat nie dubluje sesji z modułem natywnym; „Odśwież” nie gasi sesji przy pustych listach', async () => {
+  await zebraSsi.startSsi('ble');
+  // moduł natywny sam zdążył zestawić sesję (lista aktywnych) - JS tylko to przejmuje, bez drugiego connect
+  mockNative.getStatus.mockResolvedValueOnce({ started: true, activeScannerId: -1, active: [{ id: 1, name: 'DS2278 26195523703468', model: '', connectionType: 'DCSSDK_CONNTYPE_BT_LE' }], available: [] });
+  listeners.onScannerAppeared({ id: 1, name: 'DS2278 26195523703468', model: '', connectionType: 'DCSSDK_CONNTYPE_BT_LE' });
+  await tick();
+  expect(mockNative.connect).not.toHaveBeenCalled();
+  expect(zebraSsi.getState().scanner).toMatchObject({ id: 1, connectionType: 'DCSSDK_CONNTYPE_BT_LE' });
+  expect(zebraSsi.getState().scanLog.at(-1).text).toMatch(/połączono \(automat SDK\)/);
+  // puste listy przy „Odśwież” (LE skanuje otoczenie) - sesja zostaje
+  mockNative.getStatus.mockResolvedValueOnce({ started: true, activeScannerId: -1, active: [], available: [] });
+  await zebraSsi.refreshStatus();
+  expect(zebraSsi.getState().scanner).toMatchObject({ id: 1 });
+  // SDK wprost pokazuje czytnik jako nieaktywny - dopiero wtedy „niepołączony”
+  mockNative.getStatus.mockResolvedValueOnce({ started: true, activeScannerId: -1, active: [], available: [{ id: 1, name: 'DS2278 26195523703468', active: false }] });
+  await zebraSsi.refreshStatus();
+  expect(zebraSsi.getState().scanner).toBeNull();
+  // drugi czytnik się pojawia, gdy już jest połączony - bez łączenia (jeden naraz)
+  listeners.onSessionEstablished({ id: 1, name: 'DS2278', model: '' });
+  listeners.onScannerAppeared({ id: 2, name: 'DS2278 999', model: '' });
+  await tick();
+  expect(mockNative.connect).not.toHaveBeenCalled();
 });
 
 test('SDK od startu aplikacji, gdy skaner był w trybie SSI (30.11.2026): bez nasłuchu Android odrzucał czytnik, a ten kasował adres telefonu', async () => {
