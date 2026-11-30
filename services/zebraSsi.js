@@ -5,7 +5,6 @@
 import { PermissionsAndroid, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import zebra, { BEEP } from '../modules/zebra-ssi-scanner';
-import { INPUT_MODE_KEY } from '../components/scanner/scannerInputMode'; // SDK startuje z aplikacją, gdy skaner był w trybie SSI (30.11.2026)
 
 export const BT_ADDRESS_KEY = 'zebra-ssi-phone-bt-address';
 
@@ -31,24 +30,9 @@ let connectedScanner = null; // { id, name, model } albo null
 let lastError = ''; // dlaczego SDK nie działa (brak zgody na Bluetooth, błąd modułu) - widoczne na ekranie (12.11.2026)
 let availableScanners = []; // czytniki, które SDK widzi (po parowaniu), ale sesja jeszcze nie powstała - [{ id, name, model }]
 let sdkLog = []; // ostatnie komunikaty z modułu (wyniki wywołań SDK) - widoczne na ekranie czytnika
-// Tryb domyślny: Bluetooth LE (30.11.2026). Classic („cradle host”) na Galaxy S25+: czytnik łączył się, ale telefon nie
-// potwierdzał kodów (4 długie niskie piski = błąd transmisji) i łącze padało po 30 s; w LE telefon sam znajduje czytnik
-// i zestawia sesję (SUCCESS). Zapisany wybór użytkownika ma pierwszeństwo.
-export const DEFAULT_PROTOCOL = 'classic'; // 30.11 wieczorem z powrotem Classic: jedyny tryb z potwierdzonymi skanami (20.11, 500+ sztuk)
-let currentProtocol = DEFAULT_PROTOCOL; // tryb zapisany (wybór użytkownika)
+let currentProtocol = 'classic'; // tryb zapisany (wybór użytkownika)
 let runningProtocol = ''; // tryb, w którym SDK faktycznie działa ('' = nie działa)
 export const PROTOCOL_KEY = 'zebra-ssi-protocol';
-// Bezpiecznik startu (30.11.2026): start SDK na głównym wątku potrafi zawiesić całą aplikację (panel pokazywał
-// „Uruchamiam…” i nic więcej, nawet po restarcie telefonu). Przed startem zapisujemy tryb, po udanym starcie
-// kasujemy; jeśli przy wejściu w panel wpis jest, poprzedni start się nie zakończył - panel NIE startuje sam,
-// tylko daje wybór trybu (zapamiętany tryb LE mógł być przyczyną i bez tego nie dało się go zmienić).
-export const START_PENDING_KEY = 'zebra-ssi-start-pending';
-export const getPendingStart = async () => {
-  try { return (await AsyncStorage.getItem(START_PENDING_KEY)) || ''; } catch (error) { return ''; }
-};
-export const clearPendingStart = async () => {
-  try { await AsyncStorage.removeItem(START_PENDING_KEY); } catch (error) { /* bez pamięci */ }
-};
 const stateListeners = new Set();
 const notifyState = () => stateListeners.forEach((listener) => { try { listener(getState()); } catch (error) { /* słuchacz */ } });
 
@@ -102,36 +86,6 @@ export const setFeedbackEnabled = async (on) => {
   return feedbackOn;
 };
 
-// Czytnik połączony wg list SDK: na liście aktywnych albo widoczny z active=true (id = null: którykolwiek)
-const activeFromStatus = (status, id = null) => {
-  const active = Array.isArray(status?.active) ? status.active : [];
-  const available = Array.isArray(status?.available) ? status.available : [];
-  const found = active.find((item) => id === null || item?.id === id) || available.find((item) => item?.active && (id === null || item?.id === id));
-  return found ? scannerInfo(found) : null;
-};
-const markConnected = (info, how) => {
-  connectedScanner = info;
-  lastError = '';
-  logScanEvent(`połączono${how ? ` (${how})` : ''}: ${info.name || info.model || info.id}`);
-  notifyState();
-};
-// Automat łączenia z opóźnieniem (30.11.2026): moduł natywny sam próbuje zestawić sesję z czytnikiem, który się
-// pojawił; druga próba z JS w tej samej chwili = dwie sesje naraz i zerwanie (build 20). Dlatego JS czeka chwilę,
-// sprawdza listy SDK i łączy tylko, gdy czytnik dalej nie jest aktywny.
-let connectDelayMs = 2000;
-export const __setConnectDelay = (ms) => { connectDelayMs = ms; };
-const connectLater = (scannerId) => {
-  setTimeout(async () => {
-    if (!started || connectedScanner) return;
-    try {
-      const status = await zebra.getStatus();
-      const active = activeFromStatus(status, scannerId);
-      if (active) { markConnected(active, 'automat SDK'); return; }
-    } catch (error) { /* brak stanu - próbujemy połączyć */ }
-    if (!connectedScanner) connectScanner(scannerId);
-  }, connectDelayMs);
-};
-
 export const getState = () => ({ available: isSsiAvailable(), started, scanner: connectedScanner, error: lastError, availableScanners, log: sdkLog, protocol: currentProtocol, scanLog, feedback: feedbackOn });
 const scannerInfo = (scanner) => ({ id: scanner?.id ?? -1, name: scanner?.name || '', model: scanner?.model || '', connectionType: scanner?.connectionType || '' });
 // SDK bez filtru pokazuje WSZYSTKIE sparowane urządzenia Bluetooth (zegarek, czujnik tętna…) - na liście zostają
@@ -143,7 +97,7 @@ let subscriptions = [];
 const unsubscribeAll = () => { subscriptions.forEach((sub) => sub.remove()); subscriptions = []; };
 
 export const getSavedProtocol = async () => {
-  try { const value = await AsyncStorage.getItem(PROTOCOL_KEY); return value === 'ble' ? 'ble' : value === 'classic' ? 'classic' : DEFAULT_PROTOCOL; } catch (error) { return DEFAULT_PROTOCOL; }
+  try { const value = await AsyncStorage.getItem(PROTOCOL_KEY); return value === 'ble' ? 'ble' : 'classic'; } catch (error) { return 'classic'; }
 };
 export const saveProtocol = async (protocol) => {
   currentProtocol = protocol === 'ble' ? 'ble' : 'classic';
@@ -182,7 +136,7 @@ export const startSsi = async (protocol) => {
       return;
     }
     connectedScanner = null;
-    lastError = `Czytnik ${id} rozłączył się. Naciśnij spust czytnika - czytnik sam łączy się z telefonem (próbuje przez ok. 30 s po rozłączeniu, potem budzi go spust).`;
+    lastError = `Czytnik ${id} rozłączył się - SDK spróbuje połączyć ponownie; możesz też kliknąć „Odśwież” / „Połącz”.`;
     logScanEvent(`ROZŁĄCZONY czytnik ${id}`, 'warn');
     notifyState();
   }));
@@ -192,8 +146,8 @@ export const startSsi = async (protocol) => {
     if (!isZebraScanner(info)) return; // zegarki, czujniki - nie pokazujemy
     availableScanners = [...availableScanners.filter((item) => item.id !== info.id), info];
     notifyState();
-    // automat: pierwszy czytnik Zebry bez sesji - łączymy sami, ale po chwili (moduł natywny próbuje pierwszy)
-    if (!connectedScanner) connectLater(info.id);
+    // automat: pierwszy czytnik Zebry bez sesji - łączymy sami (SDK w buildzie 21 próbował pierwsze urządzenie z listy)
+    if (!connectedScanner) connectScanner(info.id);
   }));
   subscriptions.push(zebra.addListener('onScannerDisappeared', (event) => {
     availableScanners = availableScanners.filter((item) => item.id !== (event?.id ?? -1));
@@ -202,21 +156,10 @@ export const startSsi = async (protocol) => {
   subscriptions.push(zebra.addListener('onLog', (event) => {
     const stamp = new Date().toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
     sdkLog = [...sdkLog, `${stamp} ${event?.message || ''}`].slice(-12);
-    // Automat modułu natywnego zestawił sesję (LE: SUCCESS bez zdarzenia „sesja zestawiona”, 30.11.2026) - od tej chwili
-    // czytnik jest połączony i JS NIE łączy drugi raz: drugie zestawienie na żywej sesji LE psuło kanał danych
-    // (kody nie dochodziły, czytnik piszczał błędem), a SDK nie pokazywało sesji na listach
-    const auto = /^auto-connect\((\d+)\) -> DCSSDK_RESULT_SUCCESS$/.exec(event?.message || '');
-    if (auto && !connectedScanner) {
-      const id = Number(auto[1]);
-      markConnected(availableScanners.find((item) => item.id === id) || { id, name: '', model: '', connectionType: '' }, 'automat modułu');
-      return;
-    }
     notifyState();
   }));
   try {
-    try { await AsyncStorage.setItem(START_PENDING_KEY, currentProtocol); } catch (error) { /* bez pamięci */ }
     const status = await zebra.start(currentProtocol);
-    await clearPendingStart();
     started = true;
     runningProtocol = currentProtocol;
     lastError = '';
@@ -225,10 +168,9 @@ export const startSsi = async (protocol) => {
     availableScanners = (Array.isArray(status?.available) ? status.available : []).map(scannerInfo).filter(isZebraScanner);
     notifyState();
     const first = availableScanners.find((item) => item.id !== connectedScanner?.id);
-    if (!connectedScanner && first) connectLater(first.id);
+    if (!connectedScanner && first) connectScanner(first.id);
     return true;
   } catch (error) {
-    await clearPendingStart(); // start skończył się błędem, nie zawieszeniem - następne wejście może próbować samo
     unsubscribeAll();
     lastError = `Moduł czytnika nie wystartował: ${error?.message || error}`;
     notifyState();
@@ -240,18 +182,11 @@ export const startSsi = async (protocol) => {
 export const refreshStatus = async () => {
   if (!started) return getState();
   try {
-    // 30.11.2026 (wycofane tego samego dnia): „Odśwież” bez połączenia zamykało i uruchamiało SDK od nowa, żeby wznowić
-    // wyszukiwanie LE - zamykanie SDK przy BLE blokowało główny wątek i aplikacja się wieszała. Wznowienie wyszukiwania
-    // bez zamykania SDK wymaga zmiany w module natywnym (następny build).
     const status = await zebra.getStatus();
-    const active = activeFromStatus(status);
-    if (active) connectedScanner = active;
-    const available = Array.isArray(status?.available) ? status.available : [];
-    availableScanners = available.map(scannerInfo).filter(isZebraScanner);
-    // połączenie gaśnie tylko, gdy SDK WPROST pokazuje połączony czytnik jako nieaktywny; puste listy (LE w trakcie
-    // skanowania otoczenia) nie są dowodem rozłączenia - inaczej „Odśwież” gasił sesję LE i automat zrywał ją ponownym łączeniem
-    const listedInactive = connectedScanner && available.some((item) => item?.id === connectedScanner.id && !item?.active);
-    if (!active && listedInactive && !(status?.activeScannerId >= 0)) connectedScanner = null;
+    const active = Array.isArray(status?.active) ? status.active[0] : null;
+    connectedScanner = active ? scannerInfo(active) : connectedScanner;
+    availableScanners = (Array.isArray(status?.available) ? status.available : []).map(scannerInfo).filter(isZebraScanner);
+    if (!active && connectedScanner && !(status?.activeScannerId >= 0)) connectedScanner = null;
   } catch (error) {
     lastError = `Błąd odczytu stanu: ${error?.message || error}`;
   }
@@ -264,25 +199,10 @@ export const connectScanner = async (scannerId) => {
   if (!started) return false;
   try {
     const ok = await zebra.connect(scannerId);
-    // SSI przez Bluetooth Classic („cradle host”): to CZYTNIK dzwoni do telefonu, telefon nie może zacząć sam - stąd
-    // „Połącz” z telefonu prawie zawsze kończy się FAILURE (30.11.2026). Działa spust czytnika albo kod parowania.
-    if (!ok) {
-      lastError = `Telefon nie może sam połączyć czytnika ${scannerId} - w tym trybie to czytnik łączy się z telefonem. Naciśnij spust czytnika; jeśli po 10 s dalej nic, zeskanuj kod parowania („Paruj czytnik”).`;
-      notifyState();
-      return false;
-    }
-    // Bluetooth LE (30.11.2026): sesję zestawia telefon, SDK odpowiada SUCCESS, ale zdarzenie „sesja zestawiona” NIE
-    // przychodzi - aplikacja pokazywała „niepołączony”, a kolejne „Połącz” zrywało żywą sesję. SUCCESS = połączony.
-    if (!connectedScanner || connectedScanner.id === scannerId) {
-      let status = null;
-      try { status = await zebra.getStatus(); } catch (error) { status = null; }
-      const info = activeFromStatus(status, scannerId) || availableScanners.find((item) => item.id === scannerId) || { id: scannerId, name: '', model: '', connectionType: '' };
-      markConnected(info, 'SDK: SUCCESS');
-    } else {
-      lastError = '';
-      notifyState();
-    }
-    return true;
+    if (!ok) lastError = `SDK odmówiło połączenia z czytnikiem ${scannerId} - sprawdź, czy telefon potwierdził parowanie Bluetooth.`;
+    else lastError = '';
+    notifyState();
+    return ok;
   } catch (error) {
     lastError = `Błąd połączenia: ${error?.message || error}`;
     notifyState();
@@ -330,30 +250,11 @@ export const saveBtAddress = async (address) => {
 };
 export const isValidBtAddress = (address) => /^([0-9A-F]{2}:){5}[0-9A-F]{2}$/i.test(String(address || '').trim());
 
-// Start SDK razem z aplikacją (30.11.2026; w app/_layout.jsx WYCOFANY tego samego dnia - zostaje jako funkcja), gdy skaner był ostatnio w trybie SSI. Czytnik po utracie łącza sam dzwoni
-// do telefonu; gdy aplikacja nie nasłuchuje (SDK startował dopiero po wejściu w panel), Android ODRZUCA połączenie,
-// a czytnik po odrzuceniu KASUJE zapamiętany adres telefonu (instrukcja DS2278, Auto-Reconnect) - i trzeba parować
-// od nowa. Z SDK włączonym od startu aplikacji odrzuceń nie ma. Bez uprawnień/bez modułu - cicho nic.
-export const startSsiIfUsedBefore = async () => {
-  if (!isSsiAvailable() || started) return false;
-  try {
-    const mode = await AsyncStorage.getItem(INPUT_MODE_KEY);
-    if (mode !== 'ssi') return false;
-  } catch (error) {
-    return false;
-  }
-  return startSsi();
-};
-
 // Kod parowania (PNG base64) - czytnik skanuje go z ekranu i łączy się z telefonem.
 // protocol: 'ble' (SSI przez Bluetooth LE - telefon sam łączy się z czytnikiem, bez potwierdzania parowania; domyślny
 // w aplikacji Zebry) albo 'classic' (SSI przez Bluetooth Classic - czytnik łączy się z telefonem, Android pyta o parowanie).
 // Bez działającego SDK próbujemy je uruchomić (np. zgoda na Bluetooth dana dopiero teraz); błąd modułu trafia do stanu.
-// factoryDefaults: false (domyślnie, 30.11.2026) = czytnik zachowuje ustawienia i klucze Bluetooth (KEEP_CURRENT) - ponowne
-// parowanie z tym samym telefonem jest szybkie i bez okienka Androida; true = SET_FACTORY_DEFAULTS, czytnik kasuje
-// wszystko (także klucz telefonu) - Android ma wtedy stare sparowanie ze starym kluczem i parowanie potrafi padać
-// godzinami, aż ktoś „zapomni” czytnik w Bluetooth telefonu. Reset tylko na wyraźne życzenie z okna parowania.
-export const pairingBarcodePng = async ({ btAddress = '', factoryDefaults = false, protocol = DEFAULT_PROTOCOL } = {}) => {
+export const pairingBarcodePng = async ({ btAddress = '', factoryDefaults = true, protocol = 'classic' } = {}) => {
   const wanted = protocol === 'ble' ? 'ble' : 'classic';
   await saveProtocol(wanted);
   if (!(await startSsi(wanted))) return null; // SDK w trybie zgodnym z kodem parowania

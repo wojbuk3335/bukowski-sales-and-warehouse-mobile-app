@@ -39,9 +39,6 @@ const RootLayout = () => {
     enableScreenCaptureProtection();
   }, []);
 
-  // 30.11.2026: start SDK czytnika Zebry przy uruchomieniu aplikacji WYCOFANY tego samego dnia - po nim czytnik w trybie
-  // Classic łączył się, ale kody wracały błędem transmisji (20.11 bez tego: 500+ skanów). SDK startuje w panelu czytnika.
-
   useEffect(() => {
     if (error) throw error;
 
