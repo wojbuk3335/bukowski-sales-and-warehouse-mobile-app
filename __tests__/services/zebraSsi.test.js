@@ -51,8 +51,10 @@ test('start: pyta o uprawnienia Bluetooth (Android 12+), uruchamia SDK, stan po�
   expect(zebraSsi.getState().availableScanners).toEqual([]);
   listeners.onScannerAppeared({ id: 7, name: 'DS2278 26195523703468', model: '' }); // sparowany, bez sesji
   expect(zebraSsi.getState().availableScanners).toEqual([{ id: 7, name: 'DS2278 26195523703468', model: '', connectionType: '' }]);
-  expect(mockNative.connect).toHaveBeenCalledWith(7); // automat łączy tylko z czytnikiem Zebry
-  expect(await zebraSsi.connectScanner(7)).toBe(true);
+  // Classic (cradle host): czytnik łączy się sam przez SDK, aplikacja NIE łączy drugi raz (30.11.2026 - drugie łączenie
+  // rozparowywało czytnik i psuło skanowanie, 3 czerwone piski). Automat tylko w LE.
+  expect(mockNative.connect).not.toHaveBeenCalled();
+  expect(await zebraSsi.connectScanner(7)).toBe(true); // ręczny „Połącz” dalej działa
   listeners.onScannerDisappeared({ id: 7 });
   expect(zebraSsi.getState().availableScanners).toEqual([]);
 
@@ -68,6 +70,14 @@ test('start: pyta o uprawnienia Bluetooth (Android 12+), uruchamia SDK, stan po�
 
   await zebraSsi.startSsi(); // drugi start nic nie uruchamia ponownie
   expect(mockNative.start).toHaveBeenCalledTimes(1);
+});
+
+test('Bluetooth LE: automat łączy sam (to telefon inicjuje); w Classic auto-łączenia nie ma (30.11.2026)', async () => {
+  await zebraSsi.stopSsi();
+  mockNative.connect.mockClear();
+  await zebraSsi.startSsi('ble');
+  listeners.onScannerAppeared({ id: 3, name: 'DS2278 999', model: '' });
+  expect(mockNative.connect).toHaveBeenCalledWith(3); // LE: telefon łączy
 });
 
 test('odmowa uprawnień = SDK nie startuje; sygnał tylko przy połączonym czytniku', async () => {

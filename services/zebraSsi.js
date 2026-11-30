@@ -146,8 +146,10 @@ export const startSsi = async (protocol) => {
     if (!isZebraScanner(info)) return; // zegarki, czujniki - nie pokazujemy
     availableScanners = [...availableScanners.filter((item) => item.id !== info.id), info];
     notifyState();
-    // automat: pierwszy czytnik Zebry bez sesji - łączymy sami (SDK w buildzie 21 próbował pierwsze urządzenie z listy)
-    if (!connectedScanner) connectScanner(info.id);
+    // 30.11.2026 (dziennik z telefonu): w trybie Classic (cradle host) czytnik sam dzwoni do telefonu i SDK łączy go
+    // sam; drugie łączenie z naszej strony ROZPAROWUJE czytnik i psuje skanowanie (3 czerwone piski). Auto-łączymy tylko
+    // w LE, gdzie inicjuje telefon. W Classic czekamy na zdarzenie „sesja zestawiona” od SDK.
+    if (!connectedScanner && runningProtocol === 'ble') connectScanner(info.id);
   }));
   subscriptions.push(zebra.addListener('onScannerDisappeared', (event) => {
     availableScanners = availableScanners.filter((item) => item.id !== (event?.id ?? -1));
@@ -167,8 +169,9 @@ export const startSsi = async (protocol) => {
     if (active) connectedScanner = scannerInfo(active);
     availableScanners = (Array.isArray(status?.available) ? status.available : []).map(scannerInfo).filter(isZebraScanner);
     notifyState();
+    // tylko LE: w Classic czytnik łączy się sam przez SDK (patrz onScannerAppeared, 30.11.2026)
     const first = availableScanners.find((item) => item.id !== connectedScanner?.id);
-    if (!connectedScanner && first) connectScanner(first.id);
+    if (!connectedScanner && first && runningProtocol === 'ble') connectScanner(first.id);
     return true;
   } catch (error) {
     unsubscribeAll();

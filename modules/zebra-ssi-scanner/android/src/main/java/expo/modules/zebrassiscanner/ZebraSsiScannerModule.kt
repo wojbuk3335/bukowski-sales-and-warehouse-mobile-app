@@ -167,7 +167,14 @@ class ZebraSsiScannerModule : Module(), IDcsSdkApiDelegate {
     val known = ArrayList<DCSScannerInfo>()
     sdk.dcssdkGetAvailableScannersList(known)
     known.forEach { log("widoczny: id=${it.scannerID} ${it.scannerName} ${it.connectionType?.name} active=${it.isActive}") }
-    known.firstOrNull { !it.isActive && isZebraScanner(it) }?.let { tryConnect(it.scannerID) }
+    // 30.11.2026 (dziennik z telefonu): w trybie Classic (cradle host) to CZYTNIK dzwoni do telefonu i SDK łączy go
+    // sam (wątek AcceptThread). Jeśli dołożymy drugie dcssdkEstablishCommunicationSession, SDK widzi „already connected”,
+    // ROZPAROWUJE czytnik (connect un-pair device + InterruptedException), psuje zapis konfiguracji (setStoreAttributes
+    // FAILURE, scanEnable nie działa) i skan daje trzy czerwone piski zamiast przyjęcia. Dlatego auto-łączenie tylko w LE,
+    // gdzie to telefon inicjuje. protocol=="ble" -> łączymy; "classic" -> nic, zostawiamy SDK.
+    if (currentProtocol == "ble") {
+      known.firstOrNull { !it.isActive && isZebraScanner(it) }?.let { tryConnect(it.scannerID) }
+    }
   }
 
   // Czytnik Zebry po nazwie/modelu (DS2278, CS4070, RS5100…) - zegarki i czujniki nie są czytnikami
@@ -275,8 +282,11 @@ class ZebraSsiScannerModule : Module(), IDcsSdkApiDelegate {
   override fun dcssdkEventScannerAppeared(availableScanner: DCSScannerInfo?) {
     log("pojawił się: id=${availableScanner?.scannerID} ${availableScanner?.scannerName} ${availableScanner?.connectionType?.name} active=${availableScanner?.isActive}")
     sendEvent("onScannerAppeared", scannerMap(availableScanner))
-    // czytnik już aktywny (sesja zestawiona przez SDK) - nie nawiązujemy drugiej; tylko czytniki Zebry
-    availableScanner?.takeIf { !it.isActive && isZebraScanner(it) }?.let { tryConnect(it.scannerID) }
+    // Classic (cradle host): czytnik sam się łączy przez SDK - drugie dcssdkEstablishCommunicationSession go ROZPAROWUJE
+    // i psuje konfigurację (dziennik 30.11.2026, 3 czerwone piski). Auto-łączenie tylko w LE, gdzie inicjuje telefon.
+    if (currentProtocol == "ble") {
+      availableScanner?.takeIf { !it.isActive && isZebraScanner(it) }?.let { tryConnect(it.scannerID) }
+    }
   }
 
   override fun dcssdkEventScannerDisappeared(scannerID: Int) {
