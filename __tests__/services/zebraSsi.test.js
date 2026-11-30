@@ -46,7 +46,7 @@ test('start: pyta o uprawnienia Bluetooth (Android 12+), uruchamia SDK, stan po�
   expect(await zebraSsi.startSsi()).toBe(true);
   expect(PermissionsAndroid.requestMultiple).toHaveBeenCalledWith([PermissionsAndroid.PERMISSIONS.BLUETOOTH_CONNECT, PermissionsAndroid.PERMISSIONS.BLUETOOTH_SCAN]);
   expect(mockNative.start).toHaveBeenCalledTimes(1);
-  expect(zebraSsi.getState()).toMatchObject({ available: true, started: true, scanner: null, error: '', availableScanners: [], protocol: 'ble' }); // domyślnie LE (30.11.2026)
+  expect(zebraSsi.getState()).toMatchObject({ available: true, started: true, scanner: null, error: '', availableScanners: [], protocol: 'classic' });
   listeners.onLog({ message: 'SDK start' });
   expect(zebraSsi.getState().log[0]).toMatch(/SDK start$/);
   listeners.onScannerAppeared({ id: 5, name: 'fenix 7X Pro', model: '' }); // zegarek - nie jest czytnikiem
@@ -103,17 +103,15 @@ test('kod parowania: zapamiętany adres Bluetooth telefonu, walidacja postaci', 
   expect(await zebraSsi.pairingBarcodePng({ btAddress: 'AA:BB:CC:DD:EE:FF' })).toBe('UElORw==');
   expect(mockNative.start).toHaveBeenCalledTimes(1);
   expect(zebraSsi.getState().started).toBe(true);
-  expect(mockNative.getPairingBarcodePng).toHaveBeenCalledWith({ protocol: 'ble', factoryDefaults: false, btAddress: 'AA:BB:CC:DD:EE:FF', width: 2400, height: 700 }); // domyślnie LE (30.11.2026), bez resetu czytnika (KEEP_CURRENT), duża rozdzielczość
-  expect(mockNative.start).toHaveBeenLastCalledWith('ble');
-  await zebraSsi.pairingBarcodePng({ btAddress: 'AA:BB:CC:DD:EE:FF', protocol: 'classic' });
-  // zmiana trybu = SDK od nowa w trybie Classic, kod parowania Classic; wybór zapamiętany
-  expect(mockNative.stop).toHaveBeenCalled();
+  expect(mockNative.getPairingBarcodePng).toHaveBeenCalledWith({ protocol: 'classic', factoryDefaults: false, btAddress: 'AA:BB:CC:DD:EE:FF', width: 2400, height: 700 }); // domyślnie Classic, bez resetu czytnika (KEEP_CURRENT), duża rozdzielczość
   expect(mockNative.start).toHaveBeenLastCalledWith('classic');
-  expect(mockNative.getPairingBarcodePng).toHaveBeenLastCalledWith({ protocol: 'classic', factoryDefaults: false, btAddress: 'AA:BB:CC:DD:EE:FF', width: 2400, height: 700 });
-  expect(zebraSsi.getState().protocol).toBe('classic');
-  expect(await zebraSsi.getSavedProtocol()).toBe('classic');
   await zebraSsi.pairingBarcodePng({ btAddress: 'AA:BB:CC:DD:EE:FF', protocol: 'ble' });
+  // zmiana trybu = SDK od nowa w trybie LE, kod parowania LE; wybór zapamiętany
+  expect(mockNative.stop).toHaveBeenCalled();
+  expect(mockNative.start).toHaveBeenLastCalledWith('ble');
+  expect(mockNative.getPairingBarcodePng).toHaveBeenLastCalledWith({ protocol: 'ble', factoryDefaults: false, btAddress: 'AA:BB:CC:DD:EE:FF', width: 2400, height: 700 });
   expect(zebraSsi.getState().protocol).toBe('ble');
+  expect(await zebraSsi.getSavedProtocol()).toBe('ble');
   // reset fabryczny czytnika tylko na wyraźne życzenie (30.11.2026: SET_FACTORY_DEFAULTS kasował klucz telefonu, parowanie padało godzinami)
   await zebraSsi.pairingBarcodePng({ btAddress: 'AA:BB:CC:DD:EE:FF', protocol: 'ble', factoryDefaults: true });
   expect(mockNative.getPairingBarcodePng).toHaveBeenLastCalledWith({ protocol: 'ble', factoryDefaults: true, btAddress: 'AA:BB:CC:DD:EE:FF', width: 2400, height: 700 });
@@ -138,12 +136,11 @@ test('Bluetooth LE (30.11.2026): SDK SUCCESS bez zdarzenia = połączony; automa
   mockNative.getStatus.mockResolvedValueOnce({ started: true, activeScannerId: -1, active: [], available: [{ id: 1, name: 'DS2278 26195523703468', active: false }] });
   await zebraSsi.refreshStatus();
   expect(zebraSsi.getState().scanner).toBeNull();
-  // bez połączenia „Odśwież” = SDK od nowa (wyszukiwanie LE wznowione), komunikat w liniach SDK
+  // „Odśwież” nigdy nie zamyka SDK (zamykanie przy BLE wieszało aplikację, 30.11.2026)
   mockNative.start.mockClear();
   await zebraSsi.refreshStatus();
-  expect(mockNative.stop).toHaveBeenCalled();
-  expect(mockNative.start).toHaveBeenCalledWith('ble');
-  expect(zebraSsi.getState().log.at(-1)).toMatch(/Odśwież: SDK i wyszukiwanie czytnika od nowa/);
+  expect(mockNative.stop).not.toHaveBeenCalled();
+  expect(mockNative.start).not.toHaveBeenCalled();
   // automat modułu natywnego zgłasza SUCCESS w liniach SDK (bez zdarzenia) = połączony, JS nie łączy drugi raz
   listeners.onScannerAppeared({ id: 1, name: 'DS2278 26195523703468', model: '', connectionType: 'DCSSDK_CONNTYPE_BT_LE' });
   listeners.onLog({ message: 'auto-connect(1) -> DCSSDK_RESULT_SUCCESS' });
@@ -202,7 +199,7 @@ test('diagnostyka 20.11.2026: dziennik skanów z POWTÓRKĄ / BEZ ODBIORCY; prze
   expect(log[0].at).toMatch(/^\d{2}:\d{2}:\d{2}\.\d{3}$/);
   const text = zebraSsi.scanLogText();
   expect(text).toMatch(/^Dziennik skanów czytnika Zebra \(SSI\)/);
-  expect(text).toContain('Czytnik: DS2278 (sesja 2), tryb: ble, pisk z czytnika: włączony, wpisów: 3');
+  expect(text).toContain('Czytnik: DS2278 (sesja 2), tryb: classic, pisk z czytnika: włączony, wpisów: 3');
   expect(text).toContain('!! 1234504600001 (typ 11) BEZ ODBIORCY');
 
   mockNative.beep.mockClear();

@@ -136,7 +136,7 @@ const ScanCamera = ({
   const [ssiState, setSsiState] = useState(() => getSsiState());
   const [ssiStarting, setSsiStarting] = useState(false);
   const [ssiPairing, setSsiPairing] = useState(null); // null | { png, needsAddress, address, error, protocol, factoryDefaults }
-  const [ssiProtocol, setSsiProtocol] = useState("ble"); // 'ble' (domyślnie od 30.11.2026) albo 'classic'; zapamiętany w telefonie
+  const [ssiProtocol, setSsiProtocol] = useState("classic"); // 'classic' (domyślnie) albo 'ble'; zapamiętany w telefonie
   const [ssiLastCode, setSsiLastCode] = useState("");
   const [ssiLogOpen, setSsiLogOpen] = useState(false); // dziennik skanów (diagnostyka rozjazdów, 20.11.2026)
   useEffect(() => {

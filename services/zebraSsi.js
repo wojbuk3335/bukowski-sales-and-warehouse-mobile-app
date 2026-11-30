@@ -34,7 +34,7 @@ let sdkLog = []; // ostatnie komunikaty z modułu (wyniki wywołań SDK) - widoc
 // Tryb domyślny: Bluetooth LE (30.11.2026). Classic („cradle host”) na Galaxy S25+: czytnik łączył się, ale telefon nie
 // potwierdzał kodów (4 długie niskie piski = błąd transmisji) i łącze padało po 30 s; w LE telefon sam znajduje czytnik
 // i zestawia sesję (SUCCESS). Zapisany wybór użytkownika ma pierwszeństwo.
-export const DEFAULT_PROTOCOL = 'ble';
+export const DEFAULT_PROTOCOL = 'classic'; // 30.11 wieczorem z powrotem Classic: jedyny tryb z potwierdzonymi skanami (20.11, 500+ sztuk)
 let currentProtocol = DEFAULT_PROTOCOL; // tryb zapisany (wybór użytkownika)
 let runningProtocol = ''; // tryb, w którym SDK faktycznie działa ('' = nie działa)
 export const PROTOCOL_KEY = 'zebra-ssi-protocol';
@@ -132,7 +132,7 @@ let subscriptions = [];
 const unsubscribeAll = () => { subscriptions.forEach((sub) => sub.remove()); subscriptions = []; };
 
 export const getSavedProtocol = async () => {
-  try { const value = await AsyncStorage.getItem(PROTOCOL_KEY); return value === 'classic' ? 'classic' : value === 'ble' ? 'ble' : DEFAULT_PROTOCOL; } catch (error) { return DEFAULT_PROTOCOL; }
+  try { const value = await AsyncStorage.getItem(PROTOCOL_KEY); return value === 'ble' ? 'ble' : value === 'classic' ? 'classic' : DEFAULT_PROTOCOL; } catch (error) { return DEFAULT_PROTOCOL; }
 };
 export const saveProtocol = async (protocol) => {
   currentProtocol = protocol === 'ble' ? 'ble' : 'classic';
@@ -226,14 +226,9 @@ export const startSsi = async (protocol) => {
 export const refreshStatus = async () => {
   if (!started) return getState();
   try {
-    // Bez połączenia (30.11.2026): SDK szuka czytnika LE tylko przez chwilę po starcie i nie wznawia wyszukiwania samo -
-    // czytnik, który zaczął nadawać później (po kodzie LE), nie pojawiał się nigdy. „Odśwież” = SDK i wyszukiwanie od nowa.
-    if (!connectedScanner) {
-      const keepLog = sdkLog;
-      await stopSsi();
-      sdkLog = [...keepLog, `${new Date().toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit', second: '2-digit' })} Odśwież: SDK i wyszukiwanie czytnika od nowa`].slice(-12);
-      if (!(await startSsi())) return getState();
-    }
+    // 30.11.2026 (wycofane tego samego dnia): „Odśwież” bez połączenia zamykało i uruchamiało SDK od nowa, żeby wznowić
+    // wyszukiwanie LE - zamykanie SDK przy BLE blokowało główny wątek i aplikacja się wieszała. Wznowienie wyszukiwania
+    // bez zamykania SDK wymaga zmiany w module natywnym (następny build).
     const status = await zebra.getStatus();
     const active = activeFromStatus(status);
     if (active) connectedScanner = active;
@@ -321,7 +316,7 @@ export const saveBtAddress = async (address) => {
 };
 export const isValidBtAddress = (address) => /^([0-9A-F]{2}:){5}[0-9A-F]{2}$/i.test(String(address || '').trim());
 
-// Start SDK razem z aplikacją (30.11.2026), gdy skaner był ostatnio w trybie SSI. Czytnik po utracie łącza sam dzwoni
+// Start SDK razem z aplikacją (30.11.2026; w app/_layout.jsx WYCOFANY tego samego dnia - zostaje jako funkcja), gdy skaner był ostatnio w trybie SSI. Czytnik po utracie łącza sam dzwoni
 // do telefonu; gdy aplikacja nie nasłuchuje (SDK startował dopiero po wejściu w panel), Android ODRZUCA połączenie,
 // a czytnik po odrzuceniu KASUJE zapamiętany adres telefonu (instrukcja DS2278, Auto-Reconnect) - i trzeba parować
 // od nowa. Z SDK włączonym od startu aplikacji odrzuceń nie ma. Bez uprawnień/bez modułu - cicho nic.
@@ -345,7 +340,7 @@ export const startSsiIfUsedBefore = async () => {
 // wszystko (także klucz telefonu) - Android ma wtedy stare sparowanie ze starym kluczem i parowanie potrafi padać
 // godzinami, aż ktoś „zapomni” czytnik w Bluetooth telefonu. Reset tylko na wyraźne życzenie z okna parowania.
 export const pairingBarcodePng = async ({ btAddress = '', factoryDefaults = false, protocol = DEFAULT_PROTOCOL } = {}) => {
-  const wanted = protocol === 'classic' ? 'classic' : 'ble';
+  const wanted = protocol === 'ble' ? 'ble' : 'classic';
   await saveProtocol(wanted);
   if (!(await startSsi(wanted))) return null; // SDK w trybie zgodnym z kodem parowania
   try {

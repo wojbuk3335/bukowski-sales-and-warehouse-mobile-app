@@ -3,7 +3,7 @@ import { SplashScreen, Stack } from 'expo-router';
 import React, { useEffect } from 'react';
 import "react-native-url-polyfill/auto";
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { AppState, Platform, View } from 'react-native';
+import { Platform, View } from 'react-native';
 import * as NavigationBar from 'expo-navigation-bar';
 import axios from 'axios';
 import { API_CONFIG } from '../config/api';
@@ -15,7 +15,6 @@ import AppDialogHost from '../components/AppDialogHost'; // wspólne okienka zam
 import ActivityTracker from '../components/ActivityTracker'; // dziennik aktywności: ekrany, zrzuty, tło
 import AppLock from '../components/AppLock'; // szybkie logowanie: blokada przy otwarciu i po 5 min w tle
 import AppUpdater from '../components/AppUpdater'; // aktualizacja OTA przy otwarciu i po powrocie z tła (nad blokadą)
-import { startSsiIfUsedBefore } from '../services/zebraSsi'; // czytnik Zebra (SSI): SDK nasłuchuje od startu aplikacji (30.11.2026)
 
 // Configure axios baseURL globally
 axios.defaults.baseURL = API_CONFIG.BASE_URL;
@@ -40,16 +39,8 @@ const RootLayout = () => {
     enableScreenCaptureProtection();
   }, []);
 
-  // Czytnik Zebra (SSI): SDK od startu aplikacji i po powrocie z tła, jeśli skaner był w trybie SSI (30.11.2026).
-  // Czytnik sam dzwoni do telefonu po utracie łącza; bez nasłuchu Android odrzuca połączenie, a czytnik po
-  // odrzuceniu kasuje adres telefonu i trzeba było parować od nowa (godzinami).
-  useEffect(() => {
-    if (Platform.OS !== 'android') return undefined;
-    const tryStart = () => { startSsiIfUsedBefore().catch(() => {}); };
-    tryStart();
-    const subscription = AppState.addEventListener('change', (state) => { if (state === 'active') tryStart(); });
-    return () => subscription?.remove?.();
-  }, []);
+  // 30.11.2026: start SDK czytnika Zebry przy uruchomieniu aplikacji WYCOFANY tego samego dnia - po nim czytnik w trybie
+  // Classic łączył się, ale kody wracały błędem transmisji (20.11 bez tego: 500+ skanów). SDK startuje w panelu czytnika.
 
   useEffect(() => {
     if (error) throw error;
