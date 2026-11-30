@@ -128,14 +128,22 @@ test('Bluetooth LE (30.11.2026): SDK SUCCESS bez zdarzenia = połączony; automa
   expect(mockNative.connect).not.toHaveBeenCalled();
   expect(zebraSsi.getState().scanner).toMatchObject({ id: 1, connectionType: 'DCSSDK_CONNTYPE_BT_LE' });
   expect(zebraSsi.getState().scanLog.at(-1).text).toMatch(/połączono \(automat SDK\)/);
-  // puste listy przy „Odśwież” (LE skanuje otoczenie) - sesja zostaje
+  // „Odśwież” z połączonym czytnikiem NIE restartuje SDK; puste listy (LE skanuje otoczenie) - sesja zostaje
+  mockNative.stop.mockClear();
   mockNative.getStatus.mockResolvedValueOnce({ started: true, activeScannerId: -1, active: [], available: [] });
   await zebraSsi.refreshStatus();
   expect(zebraSsi.getState().scanner).toMatchObject({ id: 1 });
+  expect(mockNative.stop).not.toHaveBeenCalled();
   // SDK wprost pokazuje czytnik jako nieaktywny - dopiero wtedy „niepołączony”
   mockNative.getStatus.mockResolvedValueOnce({ started: true, activeScannerId: -1, active: [], available: [{ id: 1, name: 'DS2278 26195523703468', active: false }] });
   await zebraSsi.refreshStatus();
   expect(zebraSsi.getState().scanner).toBeNull();
+  // bez połączenia „Odśwież” = SDK od nowa (wyszukiwanie LE wznowione), komunikat w liniach SDK
+  mockNative.start.mockClear();
+  await zebraSsi.refreshStatus();
+  expect(mockNative.stop).toHaveBeenCalled();
+  expect(mockNative.start).toHaveBeenCalledWith('ble');
+  expect(zebraSsi.getState().log.at(-1)).toMatch(/Odśwież: SDK i wyszukiwanie czytnika od nowa/);
   // drugi czytnik się pojawia, gdy już jest połączony - bez łączenia (jeden naraz)
   listeners.onSessionEstablished({ id: 1, name: 'DS2278', model: '' });
   listeners.onScannerAppeared({ id: 2, name: 'DS2278 999', model: '' });

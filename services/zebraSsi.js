@@ -217,6 +217,14 @@ export const startSsi = async (protocol) => {
 export const refreshStatus = async () => {
   if (!started) return getState();
   try {
+    // Bez połączenia (30.11.2026): SDK szuka czytnika LE tylko przez chwilę po starcie i nie wznawia wyszukiwania samo -
+    // czytnik, który zaczął nadawać później (po kodzie LE), nie pojawiał się nigdy. „Odśwież” = SDK i wyszukiwanie od nowa.
+    if (!connectedScanner) {
+      const keepLog = sdkLog;
+      await stopSsi();
+      sdkLog = [...keepLog, `${new Date().toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit', second: '2-digit' })} Odśwież: SDK i wyszukiwanie czytnika od nowa`].slice(-12);
+      if (!(await startSsi())) return getState();
+    }
     const status = await zebra.getStatus();
     const active = activeFromStatus(status);
     if (active) connectedScanner = active;
