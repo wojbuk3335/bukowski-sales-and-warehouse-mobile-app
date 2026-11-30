@@ -5,6 +5,7 @@
 import { PermissionsAndroid, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import zebra, { BEEP } from '../modules/zebra-ssi-scanner';
+import { INPUT_MODE_KEY } from '../components/scanner/scannerInputMode'; // SDK startuje z aplikacją, gdy skaner był w trybie SSI (30.11.2026)
 
 export const BT_ADDRESS_KEY = 'zebra-ssi-phone-bt-address';
 
@@ -136,7 +137,7 @@ export const startSsi = async (protocol) => {
       return;
     }
     connectedScanner = null;
-    lastError = `Czytnik ${id} rozłączył się - SDK spróbuje połączyć ponownie; możesz też kliknąć „Odśwież” / „Połącz”.`;
+    lastError = `Czytnik ${id} rozłączył się. Naciśnij spust czytnika - czytnik sam łączy się z telefonem (próbuje przez ok. 30 s po rozłączeniu, potem budzi go spust).`;
     logScanEvent(`ROZŁĄCZONY czytnik ${id}`, 'warn');
     notifyState();
   }));
@@ -199,7 +200,9 @@ export const connectScanner = async (scannerId) => {
   if (!started) return false;
   try {
     const ok = await zebra.connect(scannerId);
-    if (!ok) lastError = `SDK odmówiło połączenia z czytnikiem ${scannerId} - sprawdź, czy telefon potwierdził parowanie Bluetooth.`;
+    // SSI przez Bluetooth Classic („cradle host”): to CZYTNIK dzwoni do telefonu, telefon nie może zacząć sam - stąd
+    // „Połącz” z telefonu prawie zawsze kończy się FAILURE (30.11.2026). Działa spust czytnika albo kod parowania.
+    if (!ok) lastError = `Telefon nie może sam połączyć czytnika ${scannerId} - w tym trybie to czytnik łączy się z telefonem. Naciśnij spust czytnika; jeśli po 10 s dalej nic, zeskanuj kod parowania („Paruj czytnik”).`;
     else lastError = '';
     notifyState();
     return ok;
@@ -250,11 +253,30 @@ export const saveBtAddress = async (address) => {
 };
 export const isValidBtAddress = (address) => /^([0-9A-F]{2}:){5}[0-9A-F]{2}$/i.test(String(address || '').trim());
 
+// Start SDK razem z aplikacją (30.11.2026), gdy skaner był ostatnio w trybie SSI. Czytnik po utracie łącza sam dzwoni
+// do telefonu; gdy aplikacja nie nasłuchuje (SDK startował dopiero po wejściu w panel), Android ODRZUCA połączenie,
+// a czytnik po odrzuceniu KASUJE zapamiętany adres telefonu (instrukcja DS2278, Auto-Reconnect) - i trzeba parować
+// od nowa. Z SDK włączonym od startu aplikacji odrzuceń nie ma. Bez uprawnień/bez modułu - cicho nic.
+export const startSsiIfUsedBefore = async () => {
+  if (!isSsiAvailable() || started) return false;
+  try {
+    const mode = await AsyncStorage.getItem(INPUT_MODE_KEY);
+    if (mode !== 'ssi') return false;
+  } catch (error) {
+    return false;
+  }
+  return startSsi();
+};
+
 // Kod parowania (PNG base64) - czytnik skanuje go z ekranu i łączy się z telefonem.
 // protocol: 'ble' (SSI przez Bluetooth LE - telefon sam łączy się z czytnikiem, bez potwierdzania parowania; domyślny
 // w aplikacji Zebry) albo 'classic' (SSI przez Bluetooth Classic - czytnik łączy się z telefonem, Android pyta o parowanie).
 // Bez działającego SDK próbujemy je uruchomić (np. zgoda na Bluetooth dana dopiero teraz); błąd modułu trafia do stanu.
-export const pairingBarcodePng = async ({ btAddress = '', factoryDefaults = true, protocol = 'classic' } = {}) => {
+// factoryDefaults: false (domyślnie, 30.11.2026) = czytnik zachowuje ustawienia i klucze Bluetooth (KEEP_CURRENT) - ponowne
+// parowanie z tym samym telefonem jest szybkie i bez okienka Androida; true = SET_FACTORY_DEFAULTS, czytnik kasuje
+// wszystko (także klucz telefonu) - Android ma wtedy stare sparowanie ze starym kluczem i parowanie potrafi padać
+// godzinami, aż ktoś „zapomni” czytnik w Bluetooth telefonu. Reset tylko na wyraźne życzenie z okna parowania.
+export const pairingBarcodePng = async ({ btAddress = '', factoryDefaults = false, protocol = 'classic' } = {}) => {
   const wanted = protocol === 'ble' ? 'ble' : 'classic';
   await saveProtocol(wanted);
   if (!(await startSsi(wanted))) return null; // SDK w trybie zgodnym z kodem parowania

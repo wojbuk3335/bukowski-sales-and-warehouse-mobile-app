@@ -135,7 +135,7 @@ const ScanCamera = ({
   const ssiAvailable = isSsiAvailable();
   const [ssiState, setSsiState] = useState(() => getSsiState());
   const [ssiStarting, setSsiStarting] = useState(false);
-  const [ssiPairing, setSsiPairing] = useState(null); // null | { png, needsAddress, address, error, protocol }
+  const [ssiPairing, setSsiPairing] = useState(null); // null | { png, needsAddress, address, error, protocol, factoryDefaults }
   const [ssiProtocol, setSsiProtocol] = useState("classic"); // 'classic' (DS2278, SSI cradle host) albo 'ble'; zapamiętany w telefonie
   const [ssiLastCode, setSsiLastCode] = useState("");
   const [ssiLogOpen, setSsiLogOpen] = useState(false); // dziennik skanów (diagnostyka rozjazdów, 20.11.2026)
@@ -184,18 +184,20 @@ const ScanCamera = ({
       // użytkownik zamknął okno udostępniania
     }
   };
-  const openSsiPairing = async (address = "", protocol = ssiProtocol) => {
+  // factoryDefaults (30.11.2026): domyślnie NIE - czytnik zachowuje klucz Bluetooth telefonu, ponowne parowanie bez
+  // okienka Androida; reset do ustawień fabrycznych tylko z linku w oknie parowania (gdy czytnik dalej nie łączy)
+  const openSsiPairing = async (address = "", protocol = ssiProtocol, factoryDefaults = false) => {
     const saved = address || (await getSavedBtAddress());
-    const png = await pairingBarcodePng({ btAddress: saved, factoryDefaults: true, protocol });
+    const png = await pairingBarcodePng({ btAddress: saved, factoryDefaults, protocol });
     const state = getSsiState();
     setSsiState(state);
     // bez działającego SDK pole adresu nic nie da - pokazujemy prawdziwy powód (zgoda na Bluetooth, błąd modułu)
     const reason = !state.started ? (state.error || "Moduł czytnika nie wystartował.") : (png ? "" : (saved ? (state.error || "Nie udało się zbudować kodu parowania - sprawdź adres Bluetooth telefonu.") : ""));
-    setSsiPairing({ png, needsAddress: !png, address: saved, error: reason, protocol });
+    setSsiPairing({ png, needsAddress: !png, address: saved, error: reason, protocol, factoryDefaults });
   };
   const switchSsiProtocol = (protocol) => {
     setSsiProtocol(protocol);
-    openSsiPairing(ssiPairing?.address || "", protocol);
+    openSsiPairing(ssiPairing?.address || "", protocol, Boolean(ssiPairing?.factoryDefaults));
   };
   const submitSsiAddress = async () => {
     const address = String(ssiPairing?.address || "").trim().toUpperCase();
@@ -204,7 +206,7 @@ const ScanCamera = ({
       return;
     }
     await saveBtAddress(address);
-    await openSsiPairing(address);
+    await openSsiPairing(address, ssiPairing?.protocol || ssiProtocol, Boolean(ssiPairing?.factoryDefaults));
   };
   const toggleKeepAwake = (on) => {
     setKeepAwakeOn(on);
@@ -506,11 +508,11 @@ const ScanCamera = ({
           <Text style={[bt.status, { color: scanner ? "#10B981" : "#EF4444" }]} testID="ssi-status">
             {scanner
               ? `● Połączony: ${scanner.name || scanner.model || "czytnik"}`
-              : ssiStarting ? "● Uruchamiam…" : "● Czytnik niepołączony - sparuj kodem z ekranu"}
+              : ssiStarting ? "● Uruchamiam…" : "● Czytnik niepołączony - naciśnij spust czytnika"}
           </Text>
           <Text style={bt.hint}>
             {enabled
-              ? (scanner ? `${hint || "Naciśnij spust czytnika na metce. Kod przyjęty = krótki pisk, odrzucony = długi niski."}` : "Włącz czytnik i zeskanuj nim kod parowania (przycisk poniżej).")
+              ? (scanner ? `${hint || "Naciśnij spust czytnika na metce. Kod przyjęty = krótki pisk, odrzucony = długi niski."}` : "Czytnik sam łączy się z telefonem (telefon nie może zacząć). Naciśnij spust czytnika i odczekaj do 10 s. Jeśli dalej nic - „Paruj czytnik” i zeskanuj kod z ekranu.")
               : "Czytnik wstrzymany - zamknij formularz, żeby skanować dalej."}
           </Text>
           {!!ssiLastCode && <Text style={bt.last} testID="ssi-last">Ostatni odczyt: {ssiLastCode}</Text>}
@@ -553,10 +555,11 @@ const ScanCamera = ({
                   <Text style={bt.actionText}>Połącz: {item.name || item.model || `czytnik ${item.id}`}{item.connectionType ? ` (${item.connectionType.replace("DCSSDK_CONNTYPE_", "")})` : ""}</Text>
                 </TouchableOpacity>
               ))}
+              <Text style={[bt.hint, { fontSize: 11 }]}>Sparowany, bez sesji: naciśnij spust czytnika (to on łączy się z telefonem). „Połącz” z telefonu działa tylko w trybie Bluetooth LE.</Text>
             </View>
           )}
           {!scanner && ssiState.started && (ssiState.availableScanners || []).length === 0 && !ssiState.error && (
-            <Text style={bt.hint} testID="ssi-nothing-seen">SDK nie widzi jeszcze żadnego czytnika. Po zeskanowaniu kodu parowania potwierdź na telefonie prośbę o sparowanie Bluetooth (pasek powiadomień), potem „Odśwież”.</Text>
+            <Text style={bt.hint} testID="ssi-nothing-seen">SDK nie widzi żadnego czytnika. Naciśnij spust czytnika; jeśli po 10 s dalej nic - „Paruj czytnik”, zeskanuj kod i od razu potwierdź na telefonie prośbę o sparowanie Bluetooth (okienko albo pasek powiadomień), potem „Odśwież”.</Text>
           )}
           {(ssiState.log || []).length > 0 && (
             // komunikaty SDK (wyniki wywołań) - do diagnozy połączenia bez logcata
@@ -630,9 +633,17 @@ const ScanCamera = ({
                     <Text style={[bt.hint, { fontWeight: "700" }]}>Jasność ekranu na maksimum, czytnik 15–25 cm od ekranu, telefon poziomo jeśli kod dalej nie wchodzi.</Text>
                     <Text style={bt.hint}>
                       {(ssiPairing?.protocol || ssiProtocol) === "classic"
-                        ? "Czytnik piszczy i sam łączy się z telefonem. Android zapyta o parowanie Bluetooth (okienko albo pasek powiadomień) - potwierdź. Potem w panelu „Odśwież” / „Połącz”."
+                        ? "Czytnik piszczy i sam łączy się z telefonem. Jeśli Android zapyta o parowanie Bluetooth (okienko albo pasek powiadomień) - potwierdź od razu. Jeśli po 10 s nic się nie dzieje - naciśnij spust czytnika. Potem w panelu „Odśwież”."
                         : "Czytnik piszczy i przeładowuje się; telefon łączy się z nim sam (bez pytania o parowanie). Potem w panelu „Odśwież” / „Połącz”."}
                     </Text>
+                    {ssiPairing?.factoryDefaults ? (
+                      <Text style={[bt.hint, { color: "#FCA5A5" }]} testID="ssi-factory-on">Ten kod przywraca czytnikowi ustawienia fabryczne. Po sparowaniu, jeśli Android nie pyta o parowanie, zapomnij czytnik w Bluetooth telefonu i zeskanuj kod jeszcze raz.</Text>
+                    ) : (
+                      // zwykły kod zachowuje klucze czytnika (KEEP_CURRENT); reset fabryczny tylko, gdy czytnik mimo wszystko nie łączy
+                      <TouchableOpacity onPress={() => openSsiPairing(ssiPairing?.address || "", ssiPairing?.protocol || ssiProtocol, true)} testID="ssi-factory-reset" accessibilityRole="button">
+                        <Text style={[bt.hint, { textDecorationLine: "underline" }]}>Czytnik dalej nie łączy? Pokaż kod z resetem czytnika do ustawień fabrycznych</Text>
+                      </TouchableOpacity>
+                    )}
                   </View>
                 ) : (
                   <View style={{ gap: 8 }}>

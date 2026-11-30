@@ -96,14 +96,31 @@ test('kod parowania: zapamiętany adres Bluetooth telefonu, walidacja postaci', 
   expect(await zebraSsi.pairingBarcodePng({ btAddress: 'AA:BB:CC:DD:EE:FF' })).toBe('UElORw==');
   expect(mockNative.start).toHaveBeenCalledTimes(1);
   expect(zebraSsi.getState().started).toBe(true);
-  expect(mockNative.getPairingBarcodePng).toHaveBeenCalledWith({ protocol: 'classic', factoryDefaults: true, btAddress: 'AA:BB:CC:DD:EE:FF', width: 2400, height: 700 }); // domyślnie Classic, duża rozdzielczość
+  expect(mockNative.getPairingBarcodePng).toHaveBeenCalledWith({ protocol: 'classic', factoryDefaults: false, btAddress: 'AA:BB:CC:DD:EE:FF', width: 2400, height: 700 }); // domyślnie Classic, bez resetu czytnika (KEEP_CURRENT), duża rozdzielczość
   expect(mockNative.start).toHaveBeenLastCalledWith('classic');
   await zebraSsi.pairingBarcodePng({ btAddress: 'AA:BB:CC:DD:EE:FF', protocol: 'ble' });
   // zmiana trybu = SDK od nowa w trybie LE, kod parowania LE
   expect(mockNative.stop).toHaveBeenCalled();
   expect(mockNative.start).toHaveBeenLastCalledWith('ble');
-  expect(mockNative.getPairingBarcodePng).toHaveBeenLastCalledWith({ protocol: 'ble', factoryDefaults: true, btAddress: 'AA:BB:CC:DD:EE:FF', width: 2400, height: 700 });
+  expect(mockNative.getPairingBarcodePng).toHaveBeenLastCalledWith({ protocol: 'ble', factoryDefaults: false, btAddress: 'AA:BB:CC:DD:EE:FF', width: 2400, height: 700 });
   expect(zebraSsi.getState().protocol).toBe('ble');
+  // reset fabryczny czytnika tylko na wyraźne życzenie (30.11.2026: SET_FACTORY_DEFAULTS kasował klucz telefonu, parowanie padało godzinami)
+  await zebraSsi.pairingBarcodePng({ btAddress: 'AA:BB:CC:DD:EE:FF', protocol: 'ble', factoryDefaults: true });
+  expect(mockNative.getPairingBarcodePng).toHaveBeenLastCalledWith({ protocol: 'ble', factoryDefaults: true, btAddress: 'AA:BB:CC:DD:EE:FF', width: 2400, height: 700 });
+});
+
+test('SDK od startu aplikacji, gdy skaner był w trybie SSI (30.11.2026): bez nasłuchu Android odrzucał czytnik, a ten kasował adres telefonu', async () => {
+  expect(await zebraSsi.startSsiIfUsedBefore()).toBe(false); // tryb kamery - nic
+  expect(mockNative.start).not.toHaveBeenCalled();
+  await AsyncStorage.setItem('scanner-input-mode', 'ssi');
+  expect(await zebraSsi.startSsiIfUsedBefore()).toBe(true);
+  expect(mockNative.start).toHaveBeenCalledTimes(1);
+  expect(await zebraSsi.startSsiIfUsedBefore()).toBe(false); // już działa - bez drugiego startu
+  expect(mockNative.start).toHaveBeenCalledTimes(1);
+  // „Połącz” z telefonu nie działa w trybie Classic (to czytnik dzwoni) - komunikat mówi, co zrobić
+  mockNative.connect.mockResolvedValueOnce(false);
+  expect(await zebraSsi.connectScanner(4)).toBe(false);
+  expect(zebraSsi.getState().error).toMatch(/Naciśnij spust czytnika/);
 });
 
 test('stop: odpina słuchaczy i zamyka SDK; starszy Android nie pyta o uprawnienia', async () => {
