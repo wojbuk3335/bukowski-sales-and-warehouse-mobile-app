@@ -156,6 +156,14 @@ test('Bluetooth LE (30.11.2026): SDK SUCCESS bez zdarzenia = połączony; automa
   expect(mockNative.connect).not.toHaveBeenCalled();
 });
 
+test('bezpiecznik startu (30.11.2026): tryb zapisany przed startem SDK, skasowany po udanym starcie', async () => {
+  let pendingDuringStart = null;
+  mockNative.start.mockImplementationOnce(async () => { pendingDuringStart = await AsyncStorage.getItem('zebra-ssi-start-pending'); return { started: true, active: [], available: [] }; });
+  expect(await zebraSsi.startSsi('ble')).toBe(true);
+  expect(pendingDuringStart).toBe('ble'); // w trakcie startu wpis jest - zawieszenie zostawi go na następne wejście
+  expect(await zebraSsi.getPendingStart()).toBe(''); // po starcie skasowany
+});
+
 test('SDK od startu aplikacji, gdy skaner był w trybie SSI (30.11.2026): bez nasłuchu Android odrzucał czytnik, a ten kasował adres telefonu', async () => {
   expect(await zebraSsi.startSsiIfUsedBefore()).toBe(false); // tryb kamery - nic
   expect(mockNative.start).not.toHaveBeenCalled();

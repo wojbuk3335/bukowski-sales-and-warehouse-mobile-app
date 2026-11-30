@@ -14,7 +14,7 @@ import { appAlert } from "../../services/appAlert";
 import Logger from "../../services/logger";
 import { getInputMode, setInputMode, getKeepAwake, setKeepAwake, splitScannerInput, cleanScannerCode } from "./scannerInputMode"; // czytnik Bluetooth
 import { loadScreenCapture, SCREEN_CAPTURE_PROTECTION_PAUSED } from "../../services/screenCapture"; // zrzuty ekranu dozwolone w panelu czytnika (diagnostyka)
-import { isSsiAvailable, startSsi, getSavedProtocol as getSavedSsiProtocol, onBarcode as onSsiBarcode, onStateChange as onSsiStateChange, getState as getSsiState, pairingBarcodePng, getSavedBtAddress, saveBtAddress, isValidBtAddress, refreshStatus as refreshSsiStatus, connectScanner as connectSsiScanner, noteBarcode as noteSsiBarcode, clearScanLog as clearSsiScanLog, scanLogText as ssiScanLogText, loadFeedbackEnabled as loadSsiFeedback, setFeedbackEnabled as setSsiFeedback } from "../../services/zebraSsi"; // czytnik Zebra (SSI, 12.11.2026)
+import { isSsiAvailable, startSsi, getSavedProtocol as getSavedSsiProtocol, getPendingStart as getSsiPendingStart, saveProtocol as saveSsiProtocol, onBarcode as onSsiBarcode, onStateChange as onSsiStateChange, getState as getSsiState, pairingBarcodePng, getSavedBtAddress, saveBtAddress, isValidBtAddress, refreshStatus as refreshSsiStatus, connectScanner as connectSsiScanner, noteBarcode as noteSsiBarcode, clearScanLog as clearSsiScanLog, scanLogText as ssiScanLogText, loadFeedbackEnabled as loadSsiFeedback, setFeedbackEnabled as setSsiFeedback } from "../../services/zebraSsi"; // czytnik Zebra (SSI, 12.11.2026)
 
 // Podtrzymanie ekranu w trybie czytnika (expo-keep-awake jest w Expo; gdy modułu brak - bez podtrzymania)
 const keepAwakeModule = () => {
@@ -135,6 +135,7 @@ const ScanCamera = ({
   const ssiAvailable = isSsiAvailable();
   const [ssiState, setSsiState] = useState(() => getSsiState());
   const [ssiStarting, setSsiStarting] = useState(false);
+  const [ssiStartBlocked, setSsiStartBlocked] = useState(""); // tryb, w którym poprzedni start SDK się nie zakończył (bezpiecznik, 30.11.2026)
   const [ssiPairing, setSsiPairing] = useState(null); // null | { png, needsAddress, address, error, protocol, factoryDefaults }
   const [ssiProtocol, setSsiProtocol] = useState("classic"); // 'classic' (domyślnie) albo 'ble'; zapamiętany w telefonie
   const [ssiLastCode, setSsiLastCode] = useState("");
@@ -142,8 +143,14 @@ const ScanCamera = ({
   useEffect(() => {
     if (inputMode !== "ssi" || !ssiAvailable) return undefined;
     let cancelled = false;
-    setSsiStarting(true);
-    startSsi().finally(() => { if (!cancelled) setSsiStarting(false); });
+    // bezpiecznik: poprzedni start SDK zawiesił aplikację - nie startujemy sami, użytkownik wybiera tryb przyciskiem
+    (async () => {
+      const pending = await (getSsiPendingStart?.() || Promise.resolve(""));
+      if (cancelled) return;
+      if (pending) { setSsiStartBlocked(pending); return; }
+      setSsiStarting(true);
+      startSsi().finally(() => { if (!cancelled) setSsiStarting(false); });
+    })();
     loadSsiFeedback?.().catch?.(() => {});
     // zapisany tryb do panelu (30.11.2026): bez tego „Paruj czytnik” otwierało się zawsze w Classic i PRZESTAWIAŁO SDK
     // z powrotem na Classic, choć czytnik był po kodzie LE - telefon widział czujnik tętna, a czytnika nie
@@ -210,6 +217,15 @@ const ScanCamera = ({
     }
     await saveBtAddress(address);
     await openSsiPairing(address, ssiPairing?.protocol || ssiProtocol, Boolean(ssiPairing?.factoryDefaults));
+  };
+  // Ręczny start SDK po zablokowanym starcie (bezpiecznik): wybrany tryb zapisany, start od nowa
+  const startSsiManually = async (protocol) => {
+    setSsiStartBlocked("");
+    setSsiProtocol(protocol);
+    await saveSsiProtocol?.(protocol);
+    setSsiStarting(true);
+    try { await startSsi(protocol); } finally { setSsiStarting(false); }
+    setSsiState(getSsiState());
   };
   const toggleKeepAwake = (on) => {
     setKeepAwakeOn(on);
@@ -550,6 +566,19 @@ const ScanCamera = ({
             <Text style={bt.keepAwakeText}>Pisk z czytnika po skanie (OK / błąd)</Text>
             <Switch value={ssiState.feedback !== false} onValueChange={(on) => setSsiFeedback?.(on).then(() => setSsiState(getSsiState()))} trackColor={{ true: bt.icon }} testID="ssi-feedback" />
           </View>
+          {!!ssiStartBlocked && (
+            <View style={{ alignItems: "center", gap: 8 }} testID="ssi-start-blocked">
+              <Text style={[bt.hint, { color: "#FCA5A5" }]}>Poprzedni start czytnika w trybie {ssiStartBlocked === "ble" ? "Bluetooth LE" : "Bluetooth Classic"} nie zakończył się (aplikacja się zawiesiła). Wybierz tryb i uruchom ręcznie:</Text>
+              <View style={styles.btActionsRow}>
+                <TouchableOpacity style={bt.action} onPress={() => startSsiManually("classic")} testID="ssi-start-classic" accessibilityRole="button">
+                  <Text style={bt.actionText}>Uruchom: Bluetooth Classic</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={bt.action} onPress={() => startSsiManually("ble")} testID="ssi-start-ble" accessibilityRole="button">
+                  <Text style={bt.actionText}>Uruchom: Bluetooth LE</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          )}
           {!!ssiState.error && (
             // dlaczego czytnik nie działa (brak zgody na Bluetooth, moduł nie wystartował) - zamiast zgadywania
             <Text style={[bt.hint, { color: "#FCA5A5" }]} testID="ssi-error">{ssiState.error}</Text>

@@ -26,6 +26,8 @@ jest.mock('../../services/zebraSsi', () => ({
   isSsiAvailable: () => ssi.available,
   startSsi: jest.fn(() => Promise.resolve(true)),
   getSavedProtocol: jest.fn(() => Promise.resolve(ssi.savedProtocol || 'classic')),
+  getPendingStart: jest.fn(() => Promise.resolve(ssi.pendingStart || '')),
+  saveProtocol: jest.fn((protocol) => Promise.resolve(protocol)),
   onBarcode: jest.fn((handler) => { ssi.barcodeHandler = handler; return { remove: jest.fn(() => { ssi.barcodeHandler = null; }) }; }),
   onStateChange: jest.fn((handler) => { ssi.stateHandler = handler; return () => { ssi.stateHandler = null; }; }),
   getState: () => ssi.state,
@@ -122,6 +124,22 @@ test('zapisany tryb (LE) wchodzi do panelu i do okna parowania - „Paruj czytni
     await waitFor(() => expect(pairingBarcodePng).toHaveBeenCalledWith({ btAddress: '', factoryDefaults: false, protocol: 'ble' }));
   } finally {
     ssi.savedProtocol = '';
+  }
+});
+
+test('bezpiecznik startu (30.11.2026): poprzedni start SDK się nie zakończył - panel nie startuje sam, przycisk uruchamia w wybranym trybie', async () => {
+  const { saveProtocol } = require('../../services/zebraSsi');
+  ssi.pendingStart = 'ble';
+  try {
+    const screen = await openSsi();
+    await waitFor(() => expect(screen.getByTestId('ssi-start-blocked')).toBeTruthy());
+    expect(startSsi).not.toHaveBeenCalled();
+    fireEvent.press(screen.getByTestId('ssi-start-classic'));
+    await waitFor(() => expect(startSsi).toHaveBeenCalledWith('classic'));
+    expect(saveProtocol).toHaveBeenCalledWith('classic');
+    await waitFor(() => expect(screen.queryByTestId('ssi-start-blocked')).toBeNull());
+  } finally {
+    ssi.pendingStart = '';
   }
 });
 

@@ -38,6 +38,17 @@ export const DEFAULT_PROTOCOL = 'classic'; // 30.11 wieczorem z powrotem Classic
 let currentProtocol = DEFAULT_PROTOCOL; // tryb zapisany (wybór użytkownika)
 let runningProtocol = ''; // tryb, w którym SDK faktycznie działa ('' = nie działa)
 export const PROTOCOL_KEY = 'zebra-ssi-protocol';
+// Bezpiecznik startu (30.11.2026): start SDK na głównym wątku potrafi zawiesić całą aplikację (panel pokazywał
+// „Uruchamiam…” i nic więcej, nawet po restarcie telefonu). Przed startem zapisujemy tryb, po udanym starcie
+// kasujemy; jeśli przy wejściu w panel wpis jest, poprzedni start się nie zakończył - panel NIE startuje sam,
+// tylko daje wybór trybu (zapamiętany tryb LE mógł być przyczyną i bez tego nie dało się go zmienić).
+export const START_PENDING_KEY = 'zebra-ssi-start-pending';
+export const getPendingStart = async () => {
+  try { return (await AsyncStorage.getItem(START_PENDING_KEY)) || ''; } catch (error) { return ''; }
+};
+export const clearPendingStart = async () => {
+  try { await AsyncStorage.removeItem(START_PENDING_KEY); } catch (error) { /* bez pamięci */ }
+};
 const stateListeners = new Set();
 const notifyState = () => stateListeners.forEach((listener) => { try { listener(getState()); } catch (error) { /* słuchacz */ } });
 
@@ -203,7 +214,9 @@ export const startSsi = async (protocol) => {
     notifyState();
   }));
   try {
+    try { await AsyncStorage.setItem(START_PENDING_KEY, currentProtocol); } catch (error) { /* bez pamięci */ }
     const status = await zebra.start(currentProtocol);
+    await clearPendingStart();
     started = true;
     runningProtocol = currentProtocol;
     lastError = '';
@@ -215,6 +228,7 @@ export const startSsi = async (protocol) => {
     if (!connectedScanner && first) connectLater(first.id);
     return true;
   } catch (error) {
+    await clearPendingStart(); // start skończył się błędem, nie zawieszeniem - następne wejście może próbować samo
     unsubscribeAll();
     lastError = `Moduł czytnika nie wystartował: ${error?.message || error}`;
     notifyState();
