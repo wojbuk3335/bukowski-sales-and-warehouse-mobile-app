@@ -230,3 +230,18 @@ describe('buildQuickSale', () => {
     expect(unstocked.sale).toMatchObject({ fullName: 'Kurtka', size: 'XL', symbol: 'PUNKT1', payment: 'cash', card: [] });
   });
 });
+
+// 22.12.2026: 13-cyfrowy kod ze złą cyfrą kontrolną, którego nie ma na stanie ani w kartach produktów, to błędny odczyt
+// metki (21.12: metka 5685601300008 odczytana jako …0003 przez uszkodzoną głowicę drukarki). Dawniej taki kod dostawał
+// nazwę ze struktury cyfr, sprzedaż się zapisywała i przy Dobieraniu robiła korektę. Teraz: alarm i komunikat, bez zapisu.
+jest.mock('../services/scanAlarm', () => ({ playScanAlarm: jest.fn(), preloadScanAlarm: jest.fn() }));
+
+test('sprzedaż ciągła: zła cyfra kontrolna = błędny odczyt - alarm, komunikat, NIC nie zapisane', async () => {
+  const { playScanAlarm } = require('../services/scanAlarm');
+  const utils = await renderQuick();
+  await scan(utils, '5685601300003');
+  await waitFor(() => expect(utils.getByText(/Błędny odczyt: 5685601300003/)).toBeTruthy());
+  expect(utils.getByText(/zła cyfra kontrolna/)).toBeTruthy();
+  expect(saveCalls()).toHaveLength(0);
+  expect(playScanAlarm).toHaveBeenCalled();
+});

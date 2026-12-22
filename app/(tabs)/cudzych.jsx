@@ -29,7 +29,8 @@ import { appAlert } from '../../services/appAlert';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { IconButton, MenuCard, ModalHeader, OptionCard, ScreenHeader, look } from '../../components/AdminLook';
 import { findGoodForBarcode, findSizeForBarcode, listPriceOf, resolveSalePrice } from '../../utils/defaultSalePrice'; // cena: cennik Cudzich, bez niego karta produktu
-import { jacketCodeForSize, productNameFromBarcode } from '../../utils/productName'; // nazwa z kodu jak w całej aplikacji; kod metki z karty + rozmiaru
+import { isMisreadCode, jacketCodeForSize, misreadMessage, productNameFromBarcode } from '../../utils/productName'; // nazwa z kodu jak w całej aplikacji; kod metki z karty + rozmiaru; zła cyfra kontrolna = błędny odczyt
+import { playScanAlarm } from '../../services/scanAlarm'; // alarm dźwiękowy przy błędnym odczycie metki
 import { sanitizeAmountInput } from '../../utils/amountInput'; // przecinek = kropka w polu kwoty
 import { searchWords, filterBySearch } from '../../utils/searchText'; // wyszukiwarka na liście kurtek u Cudzicha
 import { CUDZICH_TYPES, CudzichBalanceCard, CudzichTransactionCard, cudzichBalanceInfo } from '../../components/CudzichLook'; // karty jak na ekranie admina
@@ -768,9 +769,16 @@ const Cudzych = () => {
 
   const handleScan = async ({ data }) => {
     if (scanned) return;
+    const info = describeScannedCode(data);
+    // Zła cyfra kontrolna i kodu nie ma w bazie = błędny odczyt metki (uszkodzony wydruk, zgubiona cyfra z czytnika):
+    // alarm i ponowny skan zamiast odbioru „z nazwą ze struktury kodu”, który przy Dobieraniu robił korektę (21.12.2026)
+    if (!info.known && isMisreadCode(data)) {
+      playScanAlarm();
+      appAlert('Błędny odczyt metki', misreadMessage(data));
+      return; // skaner zostaje otwarty
+    }
     setScanned(true);
     setBarcode(data);
-    const info = describeScannedCode(data);
     setScannedProductData({ name: info.name, size: info.size, barcode: data, price: info.price, productId: info.productId });
 
     // „Sprzedano od” - tylko przy odbiorze (zalogowany punkt, gdy jest w tej lokalizacji)

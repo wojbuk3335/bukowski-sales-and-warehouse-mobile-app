@@ -5,6 +5,8 @@ import { FlatList, Image, Keyboard, Modal, Pressable, ScrollView, StyleSheet, Sw
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Haptics from "expo-haptics";
 import { QUICK_REPEAT_MS, QUICK_SALE_MODE_KEY, buildQuickSale, buildQuickSalePayload, newQuickSaleId } from "../utils/quickSale"; // sprzedaż ciągła: skan = sprzedaż
+import { isMisreadCode, misreadMessage } from "../utils/productName"; // zła cyfra kontrolna = błędny odczyt metki (jak w remanencie)
+import { playScanAlarm } from "../services/scanAlarm"; // alarm dźwiękowy przy błędnym odczycie
 import { KeyboardSafeScreen } from "../components/KeyboardSafe"; // klawiatura nie zaslania pola tekstowego
 import ScanCamera from "../components/scanner/ScanCamera"; // skaner jak w całej aplikacji: ramka, zdjęcie, „Wpisz kod”
 import SalePointPicker from "../components/scanner/SalePointPicker"; // „Sprzedano od” ze stanem w punktach i korektą (wspólne z Cudzichem)
@@ -598,15 +600,33 @@ const QRScanner = ({ stateData, user, sizes, colors, goods, stocks, users, bags,
       || null;
   };
 
+  // Kody, które na pewno istnieją (sztuki na stanie, karty produktów): stara metka bez „ładnej” cyfry kontrolnej przechodzi.
+  // Każdy inny 13-cyfrowy kod ze złą cyfrą kontrolną to błędny odczyt metki (uszkodzony wydruk, zgubiona cyfra z czytnika) -
+  // dawniej taki kod dostawał nazwę ze struktury cyfr i sprzedaż szła dalej, a przy Dobieraniu robiła korektę (21.12.2026:
+  // metka 5685601300008 odczytana jako …0003 przez uszkodzoną głowicę drukarki)
+  // Zbiór budowany dopiero, gdy cyfra kontrolna się nie zgadza (rzadko) - nie przy każdym renderze
+  const knownCodes = () => new Set([...(stateData || []).map((item) => String(item?.barcode || "")), ...(goods || []).map((good) => String(good?.code || ""))].filter(Boolean));
+  const looksMisread = (code) => isMisreadCode(code) && isMisreadCode(code, knownCodes());
+  const rejectMisread = (code) => {
+    if (!looksMisread(code)) return false;
+    playScanAlarm();
+    Haptics.notificationAsync?.(Haptics.NotificationFeedbackType?.Error)?.catch?.(() => {});
+    return true;
+  };
+
   const handleBarcodeChange = async (newBarcode) => {
     setBarcode(newBarcode);
-    
+
     // Jeśli pole puste - pokaż pusty produkt
     if (!newBarcode || newBarcode.trim() === "") {
       setModalMessage("");
       return;
     }
 
+    if (looksMisread(newBarcode.trim())) {
+      setModalMessage(`❌ ${misreadMessage(newBarcode.trim())}`);
+      return;
+    }
     const productName = await resolveProductNameFromBarcode(newBarcode);
     setModalMessage(productName || "❌ Nie znaleziono produktu");
   };
@@ -698,6 +718,11 @@ const QRScanner = ({ stateData, user, sizes, colors, goods, stocks, users, bags,
     quickLastScanRef.current = { code, at: now };
     // kamera: ta sama metka wciąż w kadrze - pomijamy; czytnik / wpisany kod: każdy skan to kolejna sprzedaż
     if (repeat && type !== "bluetooth" && type !== "manual") return;
+    // zła cyfra kontrolna i kodu nie ma w bazie = błędny odczyt metki: alarm, nic nie zapisujemy, skaner czeka na ponowny skan
+    if (rejectMisread(code)) {
+      setQuickError({ text: `NIE ZAPISANO: ${misreadMessage(code).replace("\n", " ")}` });
+      return;
+    }
     // sztuki nie ma na żadnym stanie: nazwa i rozmiar z samego kodu (karta produktu), jak w formularzu
     const inState = (stateData || []).some((item) => item.barcode === code);
     const unstocked = inState ? null : await describeUnstockedCode(code);
@@ -1174,6 +1199,12 @@ const QRScanner = ({ stateData, user, sizes, colors, goods, stocks, users, bags,
     // WALIDACJA: Sprawdź czy kod kreskowy nie jest pusty
     if (!barcode || barcode.trim() === "") {
       setErrorMessage("Proszę wpisać lub zeskanować kod kreskowy.");
+      setErrorModalVisible(true);
+      return;
+    }
+    // Błędny odczyt metki (zła cyfra kontrolna, kodu nie ma w bazie) - sprzedaż się nie zapisze
+    if (rejectMisread(barcode.trim())) {
+      setErrorMessage(misreadMessage(barcode.trim()));
       setErrorModalVisible(true);
       return;
     }
