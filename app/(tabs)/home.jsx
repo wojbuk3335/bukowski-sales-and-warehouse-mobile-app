@@ -2712,7 +2712,7 @@ const Home = () => {
                 style={[
                   styles.itemTextLeft,
                   {
-                    fontSize: (item.fullName?.length || 0) + (item.size?.length || 0) > 20 ? 10 : 12,
+                    fontSize: 12, // jedna wielkość dla wszystkich pozycji (22.12.2026) - dawniej długie nazwy malały do 10
                     fontWeight: "bold",
                   },
                 ]}
@@ -2873,7 +2873,7 @@ const Home = () => {
                           style={[
                             styles.itemTextLeft,
                             {
-                              fontSize: (item.fullName?.length || 0) + (item.size?.length || 0) > 20 ? 10 : 12,
+                              fontSize: 12, // jedna wielkość dla wszystkich pozycji (22.12.2026) - dawniej długie nazwy malały do 10
                               fontWeight: "bold",
                             },
                           ]}
@@ -2907,7 +2907,7 @@ const Home = () => {
                           style={[
                             styles.itemTextLeft,
                             {
-                              fontSize: (item.fullName?.length || 0) + (item.size?.length || 0) > 20 ? 10 : 12,
+                              fontSize: 12, // jedna wielkość dla wszystkich pozycji (22.12.2026) - dawniej długie nazwy malały do 10
                               fontWeight: "bold",
                             },
                           ]}
@@ -2920,7 +2920,7 @@ const Home = () => {
                               : `Przepisano do: ${pointNameBySymbol(users, item.transfer_to)}`
                           }
                           {item.reason && (item.transfer_to?.toLowerCase() === 'dom' || item.transfer_to?.toLowerCase() === 'd') && (
-                            <Text style={{ fontSize: 11, color: "#fbbf24" }}>
+                            <Text style={{ fontSize: 12, color: "#fbbf24" }}>
                               {' '}({item.reason.length > 15 ? item.reason.substring(0, 15) + '...' : item.reason})
                             </Text>
                           )}
@@ -2958,7 +2958,7 @@ const Home = () => {
                             style={[
                               styles.itemTextLeft,
                               {
-                                fontSize: (item.fullName?.length || 0) + (item.size?.length || 0) > 20 ? 10 : 12,
+                                fontSize: 12, // jedna wielkość dla wszystkich pozycji (22.12.2026) - dawniej długie nazwy malały do 10
                                 fontWeight: "bold",
                               },
                             ]}
@@ -2989,7 +2989,7 @@ const Home = () => {
                           style={[
                             styles.receivedItemTextLeft,
                             {
-                              fontSize: (item.fullName?.length || 0) + (item.size?.length || 0) > 20 ? 10 : 12,
+                              fontSize: 12, // jedna wielkość dla wszystkich pozycji (22.12.2026) - dawniej długie nazwy malały do 10
                               fontWeight: "bold",
                             },
                           ]}
@@ -3031,7 +3031,7 @@ const Home = () => {
                           <Text style={styles.advanceItemTextRight}>
                             Zaliczka: {item.advancePayment} {item.advancePaymentCurrency}
                             {item.reason && (
-                              <Text style={{ fontSize: 11, color: "#fbbf24" }}>
+                              <Text style={{ fontSize: 12, color: "#fbbf24" }}>
                                 {' '}({item.reason.length > 15 ? item.reason.substring(0, 15) + '...' : item.reason})
                               </Text>
                             )}
