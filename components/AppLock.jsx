@@ -36,15 +36,21 @@ const AppLock = () => {
     const { logout } = useContext(GlobalStateContext) || {};
     const [locked, setLocked] = useState(null); // zapamiętane konto, gdy zablokowane
     const [busy, setBusy] = useState(false);
+    const [failure, setFailure] = useState(''); // okno odblokowania nie otworzyło się / nie odpowiedziało
     const backgroundAt = useRef(null);
     const unlocking = useRef(false);
 
+    // Okno systemowe ma limit czasu i jest anulowane, gdy nie odpowie (services/quickLogin) - przycisk nigdy nie zostaje
+    // na stałe „Odblokowywanie…”. Dawniej jedna prośba poproszona w tle wisiała w nieskończoność (22.12.2026).
     const tryUnlock = async () => {
         if (unlocking.current) return;
         unlocking.current = true;
         setBusy(true);
+        setFailure('');
         try {
-            if (await quickLogin.unlock('Odblokuj aplikację Bukowski')) setLocked(null);
+            const result = await quickLogin.unlockDetailed('Odblokuj aplikację Bukowski');
+            if (result.success) setLocked(null);
+            else if (!quickLogin.isUserCancel(result)) setFailure(quickLogin.UNLOCK_FAILED_MESSAGE);
         } finally {
             unlocking.current = false;
             setBusy(false);
@@ -97,6 +103,7 @@ const AppLock = () => {
                     <Ionicons name="finger-print" size={20} color="#fff" />
                     <Text style={look.buttonText}>{busy ? 'Odblokowywanie…' : 'Odblokuj'}</Text>
                 </TouchableOpacity>
+                {failure ? <Text style={styles.failure} testID="app-lock-failure">{failure}</Text> : null}
                 <TouchableOpacity
                     style={styles.logout}
                     onPress={async () => { setLocked(null); if (logout) await logout(); }}
@@ -115,6 +122,7 @@ const styles = createThemedStyles(() => StyleSheet.create({
     title: { color: tc('text', '#fff'), fontSize: 22, fontWeight: '700' },
     subtitle: { color: tc('muted', '#94A3B8'), fontSize: 15, marginTop: 6, textAlign: 'center' },
     button: { flex: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, alignSelf: 'stretch', marginTop: 28 },
+    failure: { color: '#F87171', fontSize: 14, marginTop: 12, textAlign: 'center' },
     logout: { marginTop: 18, padding: 8 },
     logoutText: { color: tc('muted', '#94A3B8'), fontSize: 15, fontWeight: '600' },
 }));

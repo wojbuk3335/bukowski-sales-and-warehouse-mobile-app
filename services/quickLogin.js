@@ -5,6 +5,7 @@
 // Bez ustawionej blokady ekranu w telefonie szybkie logowanie jest niedostępne (każdy, kto weźmie telefon,
 // wszedłby na konto). Moduł natywny jest od wersji 1.2.0 - starsza wersja (OTA) po cichu działa jak dotąd.
 import * as SecureStore from 'expo-secure-store';
+import { AppState, Platform } from 'react-native';
 import { getApiUrl } from '../config/api';
 import tokenService from './tokenService';
 import { getDeviceId, getDeviceName } from './deviceId';
@@ -50,18 +51,69 @@ export const availability = async () => {
     }
 };
 
-// Systemowe okno odblokowania (wzór / PIN / odcisk / Face ID); true = odblokowano
-export const unlock = async (promptMessage = 'Odblokuj aplikację Bukowski') => {
+// Ile czekamy na odpowiedź systemowego okna odblokowania. Normalnie odpowiada w sekundy (PIN / odcisk / anulowanie).
+// Po tym czasie uznajemy je za zawieszone i anulujemy, żeby przycisk „Odblokuj” nie został martwy.
+export const UNLOCK_TIMEOUT_MS = 90 * 1000;
+
+// Komunikat dla użytkownika, gdy okno odblokowania nie odpowiedziało / nie otworzyło się (nie: anulował je sam)
+export const UNLOCK_FAILED_MESSAGE = 'Nie udało się otworzyć okna odblokowania telefonu. Spróbuj ponownie.';
+
+// Na Androidzie moduł natywny ma flagę „trwa odblokowywanie”, którą gasi dopiero odpowiedź okna systemowego.
+// Gdy okno poproszone w tle (zgaszony ekran, inna aplikacja) nigdy nie odpowie, flaga zostaje zapalona do końca życia
+// procesu i KAŻDA kolejna prośba od razu wraca z 'app_cancel' - przycisk „Odblokuj” wygląda na martwy aż do wymuszonego
+// zatrzymania aplikacji (22.12.2026). cancelAuthenticate() gasi tę flagę i kończy zawieszoną prośbę ('user_cancel').
+const cancelNative = async (auth) => {
+    if (Platform.OS !== 'android' || typeof auth?.cancelAuthenticate !== 'function') return;
+    try { await auth.cancelAuthenticate(); } catch (error) { /* stara wersja modułu bez tej funkcji */ }
+};
+
+// Okno systemowe pokazuje się tylko, gdy aplikacja jest na wierzchu - w tle Android po cichu je gubi (patrz wyżej).
+// Z tła (np. po sprawdzeniu aktualizacji ktoś zgasił ekran) czekamy na powrót aplikacji.
+const waitForActive = () => new Promise((resolve) => {
+    const state = AppState.currentState;
+    if (state !== 'background' && state !== 'inactive') {
+        resolve();
+        return;
+    }
+    const subscription = AppState.addEventListener('change', (next) => {
+        if (next !== 'active') return;
+        subscription?.remove?.();
+        resolve();
+    });
+});
+
+// Systemowe okno odblokowania (wzór / PIN / odcisk / Face ID) z powodem niepowodzenia:
+// { success: true } | { success: false, error: 'user_cancel' | 'app_cancel' | 'timeout' | 'unsupported' | ... }
+export const unlockDetailed = async (promptMessage = 'Odblokuj aplikację Bukowski') => {
     const auth = loadLocalAuth();
-    if (!auth) return false;
+    if (!auth) return { success: false, error: 'unsupported' };
+    await waitForActive();
+    await cancelNative(auth); // porządek po ewentualnej zawieszonej prośbie z wcześniej
+    let timer = null;
     try {
-        const result = await auth.authenticateAsync({ promptMessage, cancelLabel: 'Anuluj', disableDeviceFallback: false });
-        return !!result?.success;
+        const result = await Promise.race([
+            auth.authenticateAsync({ promptMessage, cancelLabel: 'Anuluj', disableDeviceFallback: false }),
+            new Promise((resolve) => { timer = setTimeout(() => resolve({ success: false, error: 'timeout' }), UNLOCK_TIMEOUT_MS); }),
+        ]);
+        if (result?.success) return { success: true };
+        const code = result?.error || 'unknown';
+        if (code === 'timeout') await cancelNative(auth); // zamykamy zawieszone okno, żeby następna prośba zadziałała
+        if (code !== 'user_cancel') Logger.warn('Odblokowanie nieudane:', code, result?.warning || '');
+        return { success: false, error: code };
     } catch (error) {
-        Logger.debug('Odblokowanie nieudane:', error?.message);
-        return false;
+        Logger.warn('Odblokowanie nieudane:', error?.message);
+        await cancelNative(auth);
+        return { success: false, error: 'error', message: error?.message };
+    } finally {
+        if (timer) clearTimeout(timer);
     }
 };
+
+// Jak wyżej, sam wynik: true = odblokowano
+export const unlock = async (promptMessage) => (await unlockDetailed(promptMessage)).success;
+
+// Czy niepowodzenie to świadome anulowanie przez użytkownika (bez komunikatu) - każde inne pokazujemy
+export const isUserCancel = (result) => result?.error === 'user_cancel' || result?.error === 'unsupported';
 
 const isAccount = (item) => Boolean(item && item.userId && item.secret);
 const lastUsed = (item) => new Date(item.lastUsedAt || item.savedAt || 0).getTime() || 0;
@@ -157,9 +209,14 @@ export const login = async (userId) => {
         error.code = 'NOT_ENABLED';
         throw error;
     }
-    if (!(await unlock(`Zaloguj jako ${saved.symbol || saved.email}`))) {
-        const error = new Error('Anulowano odblokowanie');
-        error.code = 'CANCELLED';
+    const unlocked = await unlockDetailed(`Zaloguj jako ${saved.symbol || saved.email}`);
+    if (!unlocked.success) {
+        // Anulował sam -> po cichu zostaje przycisk „Odblokuj”. Okno się nie otworzyło / nie odpowiedziało -> komunikat,
+        // żeby przycisk nie wyglądał na zepsuty (dawniej każde niepowodzenie było cichym CANCELLED)
+        const cancelled = isUserCancel(unlocked);
+        const error = new Error(cancelled ? 'Anulowano odblokowanie' : UNLOCK_FAILED_MESSAGE);
+        error.code = cancelled ? 'CANCELLED' : 'UNLOCK_FAILED';
+        error.reason = unlocked.error;
         throw error;
     }
     const deviceId = await getDeviceId();
@@ -203,4 +260,4 @@ export const forget = async (userId) => {
     }
 };
 
-export default { loadLocalAuth, availability, unlock, getAccounts, getSaved, clearSaved, shouldOffer, rememberDeclined, enable, login, forget };
+export default { loadLocalAuth, availability, unlock, unlockDetailed, isUserCancel, UNLOCK_FAILED_MESSAGE, UNLOCK_TIMEOUT_MS, getAccounts, getSaved, clearSaved, shouldOffer, rememberDeclined, enable, login, forget };

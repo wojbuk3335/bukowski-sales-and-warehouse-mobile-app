@@ -16,12 +16,28 @@ const auth = {
   hasHardwareAsync: jest.fn(async () => true),
   isEnrolledAsync: jest.fn(async () => true),
   authenticateAsync: jest.fn(async () => ({ success: true })),
+  cancelAuthenticate: jest.fn(async () => {}),
 };
 const authenticatedFetch = jest.fn();
 
-const load = ({ native = true } = {}) => {
+// react-native tylko w zakresie, którego używa quickLogin: platforma i stan aplikacji (na wierzchu / w tle)
+const appState = { currentState: 'active', listeners: new Set() };
+const mockReactNative = (platform) => jest.doMock('react-native', () => ({
+  Platform: { OS: platform },
+  AppState: {
+    get currentState() { return appState.currentState; },
+    addEventListener: jest.fn((type, listener) => {
+      appState.listeners.add(listener);
+      return { remove: () => appState.listeners.delete(listener) };
+    }),
+  },
+}));
+const emitAppState = (next) => { appState.currentState = next; appState.listeners.forEach((listener) => listener(next)); };
+
+const load = ({ native = true, platform = 'android' } = {}) => {
   jest.resetModules();
   mockSecureStore();
+  mockReactNative(platform);
   jest.doMock('expo-modules-core', () => ({ requireOptionalNativeModule: () => (native ? {} : null) }));
   jest.doMock('expo-local-authentication', () => auth);
   jest.doMock('../config/api', () => ({ getApiUrl: (path) => `http://api${path}`, API_CONFIG: { TIMEOUT: 1000 } }));
@@ -35,9 +51,64 @@ const respond = (status, data) => ({ ok: status < 400, status, json: async () =>
 beforeEach(() => {
   store.clear();
   jest.clearAllMocks();
+  jest.useRealTimers();
+  appState.currentState = 'active';
+  appState.listeners.clear();
   auth.getEnrolledLevelAsync.mockResolvedValue(1);
   auth.authenticateAsync.mockResolvedValue({ success: true });
   global.fetch = jest.fn();
+});
+
+const flushMicrotasks = async (rounds = 20) => {
+  for (let i = 0; i < rounds; i += 1) await Promise.resolve(); // eslint-disable-line no-await-in-loop
+};
+
+// 22.12.2026: na Androidzie okno odblokowania poproszone w tle potrafiło nigdy nie odpowiedzieć, a moduł natywny
+// od tej chwili każdą kolejną prośbę odrzucał od razu ('app_cancel') - przycisk „Odblokuj” był martwy aż do wymuszonego
+// zatrzymania aplikacji. Teraz: porządek przed każdą prośbą, limit czasu, czekanie na powrót na wierzch, jasny komunikat.
+describe('zawieszone okno odblokowania (Android)', () => {
+  test('przed każdą prośbą cancelAuthenticate (gasi zawieszoną flagę); na iOS nie', async () => {
+    expect(await load().unlockDetailed()).toEqual({ success: true });
+    expect(auth.cancelAuthenticate).toHaveBeenCalledTimes(1);
+    expect(auth.cancelAuthenticate.mock.invocationCallOrder[0]).toBeLessThan(auth.authenticateAsync.mock.invocationCallOrder[0]);
+
+    jest.clearAllMocks();
+    expect(await load({ platform: 'ios' }).unlockDetailed()).toEqual({ success: true });
+    expect(auth.cancelAuthenticate).not.toHaveBeenCalled();
+  });
+
+  test('okno odrzucone przez moduł (app_cancel): login -> UNLOCK_FAILED z komunikatem, nie ciche CANCELLED', async () => {
+    const quick = load();
+    store.set('BukowskiQuickLogin', JSON.stringify({ userId: 'u1', secret: 'x'.repeat(43), symbol: 'P' }));
+    auth.authenticateAsync.mockResolvedValueOnce({ success: false, error: 'app_cancel' });
+    await expect(quick.login()).rejects.toMatchObject({ code: 'UNLOCK_FAILED', reason: 'app_cancel', message: quick.UNLOCK_FAILED_MESSAGE });
+    expect(global.fetch).not.toHaveBeenCalled();
+    expect(quick.isUserCancel({ success: false, error: 'user_cancel' })).toBe(true);
+    expect(quick.isUserCancel({ success: false, error: 'app_cancel' })).toBe(false);
+  });
+
+  test('okno nie odpowiada: po limicie czasu wynik timeout i anulowanie okna - prośba nie wisi w nieskończoność', async () => {
+    jest.useFakeTimers();
+    const quick = load();
+    auth.authenticateAsync.mockReturnValueOnce(new Promise(() => {})); // nigdy nie odpowiada
+    const pending = quick.unlockDetailed();
+    await flushMicrotasks();
+    expect(auth.authenticateAsync).toHaveBeenCalledTimes(1);
+    jest.advanceTimersByTime(quick.UNLOCK_TIMEOUT_MS ?? 90 * 1000);
+    await expect(pending).resolves.toEqual({ success: false, error: 'timeout' });
+    expect(auth.cancelAuthenticate).toHaveBeenCalledTimes(2); // przed prośbą i po limicie czasu
+  });
+
+  test('aplikacja w tle: okno dopiero po powrocie na wierzch', async () => {
+    const quick = load();
+    appState.currentState = 'background';
+    const pending = quick.unlockDetailed();
+    await flushMicrotasks();
+    expect(auth.authenticateAsync).not.toHaveBeenCalled();
+    emitAppState('active');
+    await expect(pending).resolves.toEqual({ success: true });
+    expect(auth.authenticateAsync).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('dostępność', () => {
