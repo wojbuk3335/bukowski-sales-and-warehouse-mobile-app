@@ -94,3 +94,20 @@ test('AppUpdater: otwarcie - sprawdzenie i wgranie; powrót po 5 min - wgranie; 
   spyNow.mockRestore();
   screen.unmount();
 });
+
+// 22.12.2026: napis o wersji zawsze mówi, czy działa aktualizacja OTA (z datą) czy kod z buildu ze sklepu -
+// dawniej bez OTA była sama wersja i nie dało się sprawdzić, czy telefon ma najnowszy kod
+describe('napis o wersji na ekranie logowania', () => {
+  const { getVersionLabel } = require('../services/appUpdates');
+  const Constants = require('expo-constants').default || require('expo-constants');
+
+  test('działa aktualizacja OTA: wersja i data; kod z buildu: „bez aktualizacji”; bez expo-updates: sama wersja', () => {
+    const version = Constants.expoConfig?.version || '?';
+    __setUpdatesModuleForTests({ isEmbeddedLaunch: false, createdAt: new Date(2026, 11, 22, 10, 5) });
+    expect(getVersionLabel()).toBe(`Wersja ${version} · aktualizacja 22.12.2026 10:05`);
+    __setUpdatesModuleForTests({ isEmbeddedLaunch: true, createdAt: new Date(2026, 11, 22, 10, 5) });
+    expect(getVersionLabel()).toBe(`Wersja ${version} · bez aktualizacji (kod z buildu)`);
+    __setUpdatesModuleForTests(null);
+    expect(getVersionLabel()).toBe(`Wersja ${version}`);
+  });
+});

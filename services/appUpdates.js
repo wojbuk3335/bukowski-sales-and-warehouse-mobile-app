@@ -145,9 +145,13 @@ const formatDateTime = (date) => {
   return `${day}.${month}.${d.getFullYear()} ${hours}:${minutes}`;
 };
 
-// Napis na ekranie logowania: wersja ze sklepu + data aktualizacji OTA, jeśli jakaś działa
+// Napis na ekranie logowania: wersja ze sklepu + data aktualizacji OTA, która właśnie działa.
+// Bez aktualizacji (telefon na kodzie z buildu ze sklepu) mówimy to wprost - dawniej była sama wersja i nie dało się
+// odróżnić „świeżo zainstalowany build bez OTA” od „stara aplikacja” (22.12.2026).
 export const getVersionLabel = () => {
   const version = Constants.expoConfig?.version || "?";
-  const updatedAt = Updates && !Updates.isEmbeddedLaunch && Updates.createdAt ? formatDateTime(Updates.createdAt) : null;
-  return updatedAt ? `Wersja ${version} · aktualizacja ${updatedAt}` : `Wersja ${version}`;
+  if (!Updates) return `Wersja ${version}`; // Expo Go / build deweloperski bez expo-updates
+  const updatedAt = !Updates.isEmbeddedLaunch && Updates.createdAt ? formatDateTime(Updates.createdAt) : null;
+  if (updatedAt) return `Wersja ${version} · aktualizacja ${updatedAt}`;
+  return `Wersja ${version} · bez aktualizacji (kod z buildu)`;
 };
