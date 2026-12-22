@@ -1270,6 +1270,31 @@ const WarehouseMobile = () => {
           </Text>
         </View>
 
+        {/* Wyszukiwarka listy (22.12.2026) na samej górze, pod licznikiem: zwykłe pole, filtruje karty na żywo przy każdej
+            literze (nazwa, rozmiar, kod kreskowy, punkt). Dawniej do konkretnej sztuki prowadziło tylko „Pokaż więcej”. */}
+        {tableData.length > 0 ? (
+          <View style={styles.searchRow}>
+            <Ionicons name="search" size={18} color={tc('muted', "#94A3B8")} />
+            <TextInput
+              testID="warehouse-search"
+              style={styles.searchInput}
+              value={listQuery}
+              onChangeText={changeListQuery}
+              placeholder="Szukaj na liście…"
+              placeholderTextColor={tc('muted', "#64748B")}
+              autoCorrect={false}
+              autoCapitalize="none"
+              returnKeyType="search"
+              clearButtonMode="never"
+            />
+            {listQuery ? (
+              <TouchableOpacity testID="warehouse-search-clear" onPress={() => changeListQuery("")} accessibilityLabel="Wyczyść wyszukiwanie" hitSlop={10}>
+                <Ionicons name="close-circle" size={20} color={tc('muted', "#94A3B8")} />
+              </TouchableOpacity>
+            ) : null}
+          </View>
+        ) : null}
+
         {/* Input Form */}
         <View style={styles.formContainer}>
           {/* Correction Mode Info */}
@@ -1399,30 +1424,6 @@ const WarehouseMobile = () => {
             />
           )}
         </View>
-
-        {/* Wyszukiwarka listy (22.12.2026): dawniej jedyną drogą do konkretnej sztuki było przewijanie „Pokaż więcej” */}
-        {tableData.length > 0 ? (
-          <View style={styles.searchRow}>
-            <Ionicons name="search" size={18} color={tc('muted', "#94A3B8")} />
-            <TextInput
-              testID="warehouse-search"
-              style={styles.searchInput}
-              value={listQuery}
-              onChangeText={changeListQuery}
-              placeholder="Szukaj: nazwa, rozmiar, kod, punkt"
-              placeholderTextColor={tc('muted', "#64748B")}
-              autoCorrect={false}
-              autoCapitalize="none"
-              returnKeyType="search"
-              clearButtonMode="never"
-            />
-            {listQuery ? (
-              <TouchableOpacity testID="warehouse-search-clear" onPress={() => changeListQuery("")} accessibilityLabel="Wyczyść wyszukiwanie" hitSlop={10}>
-                <Ionicons name="close-circle" size={20} color={tc('muted', "#94A3B8")} />
-              </TouchableOpacity>
-            ) : null}
-          </View>
-        ) : null}
 
         {/* Products List as Cards */}
         <FlatList
