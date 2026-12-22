@@ -13,7 +13,6 @@ import { DEFAULT_THEME, PALETTES, ThemeProvider } from '../context/ThemeContext'
 import { enableScreenCaptureProtection } from '../services/screenCapture'; // motyw: biały / szary / czarny
 import AppDialogHost from '../components/AppDialogHost'; // wspólne okienka zamiast Alert.alert
 import ActivityTracker from '../components/ActivityTracker'; // dziennik aktywności: ekrany, zrzuty, tło
-import AppLock from '../components/AppLock'; // szybkie logowanie: blokada przy otwarciu i po 5 min w tle
 import AppUpdater from '../components/AppUpdater'; // aktualizacja OTA przy otwarciu i po powrocie z tła (nad blokadą)
 
 // Configure axios baseURL globally
@@ -137,7 +136,9 @@ const RootLayout = () => {
           </Stack>
           <AppDialogHost />
           <ActivityTracker />
-          <AppLock />
+          {/* Bez blokady aplikacji (AppLock, 19.10-22.12.2026): pytała o PIN / wzór przy każdym otwarciu i po 5 min w tle -
+              drugi raz po odblokowaniu telefonu. Decyzja właściciela (22.12, zgłoszenia klientów): odblokowanie telefonu
+              wystarcza; jedyny PIN to szybkie logowanie, gdy wygaśnie sesja. */}
           <AppUpdater />
         </GlobalStateProvider>
       </AuthProvider>

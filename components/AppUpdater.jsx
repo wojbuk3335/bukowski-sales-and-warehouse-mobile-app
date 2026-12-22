@@ -8,7 +8,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, AppState, Modal, StyleSheet, Text, View } from 'react-native';
 import { checkAndApplyUpdate, getUpdateStage, prefetchUpdate, subscribeUpdateStage } from '../services/appUpdates';
 
-export const UPDATE_AFTER_BACKGROUND_MS = 5 * 60 * 1000; // jak blokada aplikacji (AppLock.LOCK_AFTER_MS)
+export const UPDATE_AFTER_BACKGROUND_MS = 5 * 60 * 1000; // powrót po dłuższej przerwie = bezpieczna chwila na nową wersję
 
 const AppUpdater = () => {
   const [stage, setStage] = useState(getUpdateStage());
