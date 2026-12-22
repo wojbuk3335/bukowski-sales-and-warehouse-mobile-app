@@ -623,12 +623,14 @@ const QRScanner = ({ stateData, user, sizes, colors, goods, stocks, users, bags,
       return;
     }
 
-    if (looksMisread(newBarcode.trim())) {
-      setModalMessage(`❌ ${misreadMessage(newBarcode.trim())}`);
-      return;
-    }
     const productName = await resolveProductNameFromBarcode(newBarcode);
     setModalMessage(productName || "❌ Nie znaleziono produktu");
+    // Zła cyfra kontrolna: nazwa zostaje w polu (widać, jaką kurtkę „odczytał” czytnik), a do tego alarm i okienko błędu -
+    // długi komunikat w polu produktu był ucięty (22.12.2026). Zapis i tak jest zablokowany (handleSubmit).
+    if (rejectMisread(newBarcode.trim())) {
+      setErrorMessage(misreadMessage(newBarcode.trim()));
+      setErrorModalVisible(true);
+    }
   };
 
   const toggleQuickMode = (on) => {

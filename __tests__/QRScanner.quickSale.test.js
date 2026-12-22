@@ -245,3 +245,11 @@ test('sprzedaż ciągła: zła cyfra kontrolna = błędny odczyt - alarm, komuni
   expect(saveCalls()).toHaveLength(0);
   expect(playScanAlarm).toHaveBeenCalled();
 });
+
+test('formularz: zła cyfra kontrolna - nazwa w polu produktu jak zwykle + okienko błędu, zapis zablokowany', async () => {
+  const utils = render(<QRScanner {...props} />); // sprzedaż ciągła wyłączona - skan otwiera formularz
+  await waitFor(() => expect(utils.getByTestId('camera-view')).toBeTruthy());
+  await scan(utils, '5685601300003');
+  await waitFor(() => expect(utils.getByText(/Błędny odczyt: 5685601300003/)).toBeTruthy()); // okienko błędu
+  expect(saveCalls()).toHaveLength(0);
+});
