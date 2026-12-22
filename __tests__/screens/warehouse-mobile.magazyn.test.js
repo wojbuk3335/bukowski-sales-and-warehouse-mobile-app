@@ -207,4 +207,28 @@ describe('Magazyn (telefon) - jak w panelu', () => {
     fireEvent.press(screen.getByTestId('delete-reason-confirm'));
     await waitFor(() => expect(screen.getByText('Sztuka trafiła do magazynu później niż wybrany dzień.')).toBeTruthy());
   });
+
+  // Wyszukiwarka listy (22.12.2026): nazwa / rozmiar / kod / punkt, bez wielkości liter i polskich znaków;
+  // licznik pokazuje, ile pasuje; „Nic nie pasuje” zamiast pustej listy; krzyżyk czyści
+  test('wyszukiwarka listy: filtruje po nazwie, rozmiarze i kodzie, pokazuje ile znaleziono, krzyżyk czyści', async () => {
+    const screen = renderScreen();
+    await waitFor(() => expect(screen.getByTestId('warehouse-actions-m1')).toBeTruthy());
+    expect(screen.queryByTestId('warehouse-counter-match')).toBeNull();
+
+    fireEvent.changeText(screen.getByTestId('warehouse-search'), 'marcin');
+    await waitFor(() => expect(screen.getByText('Nic nie pasuje do „marcin”')).toBeTruthy()); // Marcin leży w T, nie w MAGAZYNIE
+    expect(screen.queryByTestId('warehouse-actions-m1')).toBeNull();
+    expect(screen.getByTestId('warehouse-counter-match').props.children).toBe(' · znaleziono 0');
+
+    fireEvent.changeText(screen.getByTestId('warehouse-search'), 'ADA xl');
+    await waitFor(() => expect(screen.getByTestId('warehouse-actions-m1')).toBeTruthy());
+    expect(screen.getByTestId('warehouse-counter-match').props.children).toBe(' · znaleziono 1');
+
+    fireEvent.changeText(screen.getByTestId('warehouse-search'), '0010701300002');
+    await waitFor(() => expect(screen.getByTestId('warehouse-actions-m1')).toBeTruthy());
+
+    fireEvent.press(screen.getByTestId('warehouse-search-clear'));
+    await waitFor(() => expect(screen.queryByTestId('warehouse-counter-match')).toBeNull());
+    expect(screen.getByTestId('warehouse-search').props.value).toBe('');
+  });
 });

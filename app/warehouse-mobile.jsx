@@ -81,6 +81,7 @@ const WarehouseMobile = () => {
   const [newContractorName, setNewContractorName] = useState("");
   const [deleteReason, setDeleteReason] = useState("");
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+  const [listQuery, setListQuery] = useState(""); // wyszukiwarka listy: nazwa, rozmiar, kod kreskowy, punkt (22.12.2026)
   const magazynIdRef = useRef(null); // id konta MAGAZYN - pobierane raz
   const [targetUserId, setTargetUserId] = useState(paramUserId || null);
   const [targetUserName, setTargetUserName] = useState(paramUserName || null);
@@ -1217,7 +1218,25 @@ const WarehouseMobile = () => {
     return { byName, byGoodId };
   };
   const priceListLookup = useMemo(() => buildPriceListLookup(priceList), [priceList]);
-  const visibleRows = tableData.slice(0, visibleCount);
+  // Wyszukiwarka listy: każde słowo z pola musi pasować do nazwy, rozmiaru, kodu kreskowego albo symbolu punktu
+  // (bez rozróżniania wielkości liter i polskich znaków: „kozuch” znajdzie „Kożuch”)
+  const fold = (text) => String(text ?? "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/ł/g, "l");
+  const queryWords = fold(listQuery).split(/\s+/).filter(Boolean);
+  const filteredRows = useMemo(() => {
+    if (queryWords.length === 0) return tableData;
+    return tableData.filter((item) => {
+      const name = typeof item.fullName === "string" ? item.fullName : (item.fullName?.fullName || "");
+      const symbol = typeof item.symbol === "string" ? item.symbol : (item.sellingPoint?.symbol || "");
+      const haystack = fold(`${name} ${item.size || ""} ${item.barcode || ""} ${symbol}`);
+      return queryWords.every((word) => haystack.includes(word));
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tableData, listQuery]);
+  const visibleRows = filteredRows.slice(0, visibleCount);
+  const changeListQuery = (text) => {
+    setListQuery(text);
+    setVisibleCount(PAGE_SIZE); // nowe wyszukiwanie - lista od początku
+  };
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: tc('bg', "#000000") }]}>
@@ -1247,6 +1266,7 @@ const WarehouseMobile = () => {
           </View>
           <Text style={styles.productCounterText}>
             {counterLabel}: <Text style={styles.productCounterNumber} testID="warehouse-counter">{tableData.length}</Text>
+            {queryWords.length > 0 ? <Text style={styles.productCounterMatch} testID="warehouse-counter-match">{` · znaleziono ${filteredRows.length}`}</Text> : null}
           </Text>
         </View>
 
@@ -1380,6 +1400,30 @@ const WarehouseMobile = () => {
           )}
         </View>
 
+        {/* Wyszukiwarka listy (22.12.2026): dawniej jedyną drogą do konkretnej sztuki było przewijanie „Pokaż więcej” */}
+        {tableData.length > 0 ? (
+          <View style={styles.searchRow}>
+            <Ionicons name="search" size={18} color={tc('muted', "#94A3B8")} />
+            <TextInput
+              testID="warehouse-search"
+              style={styles.searchInput}
+              value={listQuery}
+              onChangeText={changeListQuery}
+              placeholder="Szukaj: nazwa, rozmiar, kod, punkt"
+              placeholderTextColor={tc('muted', "#64748B")}
+              autoCorrect={false}
+              autoCapitalize="none"
+              returnKeyType="search"
+              clearButtonMode="never"
+            />
+            {listQuery ? (
+              <TouchableOpacity testID="warehouse-search-clear" onPress={() => changeListQuery("")} accessibilityLabel="Wyczyść wyszukiwanie" hitSlop={10}>
+                <Ionicons name="close-circle" size={20} color={tc('muted', "#94A3B8")} />
+              </TouchableOpacity>
+            ) : null}
+          </View>
+        ) : null}
+
         {/* Products List as Cards */}
         <FlatList
           ref={listRef}
@@ -1390,17 +1434,17 @@ const WarehouseMobile = () => {
           initialNumToRender={PAGE_SIZE}
           ListEmptyComponent={
             <View style={look.emptyState}>
-              <Ionicons name="cube-outline" size={48} color={tc('muted', "#94A3B8")} />
-              <Text style={look.emptyStateText}>Brak produktów w magazynie</Text>
+              <Ionicons name={queryWords.length > 0 ? "search-outline" : "cube-outline"} size={48} color={tc('muted', "#94A3B8")} />
+              <Text style={look.emptyStateText}>{queryWords.length > 0 ? `Nic nie pasuje do „${listQuery.trim()}”` : "Brak produktów w magazynie"}</Text>
             </View>
           }
-          ListFooterComponent={tableData.length > visibleCount ? (
+          ListFooterComponent={filteredRows.length > visibleCount ? (
             <TouchableOpacity
               testID="warehouse-show-more"
               style={[look.neutralButton, { flex: 0, alignSelf: "stretch", marginTop: 8 }]}
               onPress={() => setVisibleCount((n) => n + PAGE_SIZE)}
             >
-              <Text style={look.neutralButtonText}>{`Pokaż więcej (${tableData.length - visibleCount} pozostałych)`}</Text>
+              <Text style={look.neutralButtonText}>{`Pokaż więcej (${filteredRows.length - visibleCount} pozostałych)`}</Text>
             </TouchableOpacity>
           ) : null}
         />
@@ -1797,6 +1841,29 @@ const styles = createThemedStyles(() => StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 12,
     fontSize: 16,
+  },
+  // wyszukiwarka listy stanów
+  searchRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    backgroundColor: tc('surface2', "#1E1E2D"),
+    borderWidth: 1,
+    borderColor: tc('border', "#334155"),
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    marginBottom: 12,
+  },
+  searchInput: {
+    flex: 1,
+    minWidth: 0,
+    color: tc('text', "#fff"),
+    paddingVertical: 12,
+    fontSize: 16,
+  },
+  productCounterMatch: {
+    color: "#0D6EFD",
+    fontWeight: "600",
   },
   // informacja o korektach: karta z niebieskim paskiem z lewej
   correctionAlert: {
