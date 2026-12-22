@@ -55,11 +55,11 @@ fi
 
 echo "=== $STAMP $HASH $SUBJECT ==="
 if [ "$EAS_UPDATE_DRY_RUN" = "1" ]; then
-  echo "[próba] npx eas update --channel production --message \"$SUBJECT\" --non-interactive"
+  echo "[próba] npx --yes eas-cli update --channel production --message \"$SUBJECT\" --non-interactive"
   echo "=== koniec: kod 0 (próba, nic nie wysłano) ==="
   exit 0
 fi
 EXPO_PUBLIC_API_URL=https://bukowskiapp.pl/api EXPO_PUBLIC_ENVIRONMENT=production \
-  npx eas update --channel production --message "$SUBJECT" --non-interactive 2>&1
+  npx --yes eas-cli update --channel production --message "$SUBJECT" --non-interactive 2>&1 # eas-cli przez npx: działa też na komputerze bez globalnego `eas` (22.12.2026 - gołe `npx eas` kończyło się kodem 1 bez komunikatu)
 echo "=== koniec: kod $? ==="
 exit 0
