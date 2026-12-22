@@ -123,7 +123,7 @@ export const GlobalStateProvider = ({ children }) => {
             
             if (!response || !response.ok) {
                 markStale('state');
-                setStateData([]); // Set fallback immediately
+                setStateData((prev) => (Array.isArray(prev) ? prev : [])); // nieudane odświeżenie: zostaje ostatnia dobra lista (pusta tylko, gdy nigdy nic nie pobrano)
                 return []; // Return empty array instead of throwing
             }
             const data = await response.json();
@@ -146,7 +146,7 @@ export const GlobalStateProvider = ({ children }) => {
             return stateArray; // Return fetched state as array
         } catch (error) {
             markStale('state');
-            setStateData([]); // Fallback to an empty array in case of error
+            setStateData((prev) => (Array.isArray(prev) ? prev : [])); // nieudane odświeżenie: zostaje ostatnia dobra lista (pusta tylko, gdy nigdy nic nie pobrano)
             return []; // Return empty array instead of throwing
         }
     }, [fetchWithTimeout]);
@@ -157,7 +157,7 @@ export const GlobalStateProvider = ({ children }) => {
             
             if (!response || !response.ok) {
                 markStale('sizes');
-                setSizes([]); // Set fallback immediately
+                setSizes((prev) => (Array.isArray(prev) ? prev : [])); // nieudane odświeżenie: zostaje ostatnia dobra lista (pusta tylko, gdy nigdy nic nie pobrano)
                 return []; // Return empty array instead of throwing
             }
             const data = await response.json();
@@ -169,7 +169,7 @@ export const GlobalStateProvider = ({ children }) => {
             return sizesArray; // Return fetched sizes as array
         } catch (error) {
             markStale('sizes');
-            setSizes([]); // Fallback to an empty array in case of error
+            setSizes((prev) => (Array.isArray(prev) ? prev : [])); // nieudane odświeżenie: zostaje ostatnia dobra lista (pusta tylko, gdy nigdy nic nie pobrano)
             return []; // Return empty array instead of throwing
         }
     }, [fetchWithTimeout]);
@@ -180,7 +180,7 @@ export const GlobalStateProvider = ({ children }) => {
             
             if (!response || !response.ok) {
                 markStale('colors');
-                setColors([]); // Set fallback immediately
+                setColors((prev) => (Array.isArray(prev) ? prev : [])); // nieudane odświeżenie: zostaje ostatnia dobra lista (pusta tylko, gdy nigdy nic nie pobrano)
                 return []; // Return empty array instead of throwing
             }
             const data = await response.json();
@@ -192,7 +192,7 @@ export const GlobalStateProvider = ({ children }) => {
             return colorsArray; // Return fetched colors as array
         } catch (error) {
             markStale('colors');
-            setColors([]); // Fallback to an empty array in case of error
+            setColors((prev) => (Array.isArray(prev) ? prev : [])); // nieudane odświeżenie: zostaje ostatnia dobra lista (pusta tylko, gdy nigdy nic nie pobrano)
             return []; // Return empty array instead of throwing
         }
     }, [fetchWithTimeout]);
@@ -203,7 +203,7 @@ export const GlobalStateProvider = ({ children }) => {
             
             if (!response || !response.ok) {
                 markStale('goods');
-                setGoods([]); // Set fallback immediately
+                setGoods((prev) => (Array.isArray(prev) ? prev : [])); // nieudane odświeżenie: zostaje ostatnia dobra lista (pusta tylko, gdy nigdy nic nie pobrano)
                 return []; // Return empty array instead of throwing
             }
             const data = await response.json();
@@ -215,7 +215,7 @@ export const GlobalStateProvider = ({ children }) => {
             return goodsArray; // Return fetched goods as array
         } catch (error) {
             markStale('goods');
-            setGoods([]); // Fallback to an empty array in case of error
+            setGoods((prev) => (Array.isArray(prev) ? prev : [])); // nieudane odświeżenie: zostaje ostatnia dobra lista (pusta tylko, gdy nigdy nic nie pobrano)
             return []; // Return empty array instead of throwing
         }
     }, [fetchWithTimeout]);
@@ -226,7 +226,7 @@ export const GlobalStateProvider = ({ children }) => {
             
             if (!response || !response.ok) {
                 markStale('users');
-                setUsers([]); // Set fallback immediately
+                setUsers((prev) => (Array.isArray(prev) ? prev : [])); // nieudane odświeżenie: zostaje ostatnia dobra lista (pusta tylko, gdy nigdy nic nie pobrano)
                 return []; // Return empty array instead of throwing
             }
             const data = await response.json();
@@ -247,7 +247,7 @@ export const GlobalStateProvider = ({ children }) => {
             return usersArray; // Return fetched users as array
         } catch (error) {
             markStale('users');
-            setUsers([]); // Fallback to an empty array in case of error
+            setUsers((prev) => (Array.isArray(prev) ? prev : [])); // nieudane odświeżenie: zostaje ostatnia dobra lista (pusta tylko, gdy nigdy nic nie pobrano)
             return []; // Return empty array instead of throwing
         }
     }, [fetchWithTimeout]);
@@ -258,7 +258,7 @@ export const GlobalStateProvider = ({ children }) => {
             
             if (!response || !response.ok) {
                 markStale('bags');
-                setBags([]); // Set fallback immediately
+                setBags((prev) => (Array.isArray(prev) ? prev : [])); // nieudane odświeżenie: zostaje ostatnia dobra lista (pusta tylko, gdy nigdy nic nie pobrano)
                 return []; // Return empty array instead of throwing
             }
             const data = await response.json();
@@ -270,7 +270,7 @@ export const GlobalStateProvider = ({ children }) => {
             return bagsArray; // Return fetched bags as array
         } catch (error) {
             markStale('bags');
-            setBags([]); // Fallback to an empty array in case of error
+            setBags((prev) => (Array.isArray(prev) ? prev : [])); // nieudane odświeżenie: zostaje ostatnia dobra lista (pusta tylko, gdy nigdy nic nie pobrano)
             return []; // Return empty array instead of throwing
         }
     }, [fetchWithTimeout]);
@@ -281,7 +281,7 @@ export const GlobalStateProvider = ({ children }) => {
             
             if (!response || !response.ok) {
                 markStale('wallets');
-                setWallets([]); // Set fallback immediately
+                setWallets((prev) => (Array.isArray(prev) ? prev : [])); // nieudane odświeżenie: zostaje ostatnia dobra lista (pusta tylko, gdy nigdy nic nie pobrano)
                 return []; // Return empty array instead of throwing
             }
             const data = await response.json();
@@ -293,7 +293,7 @@ export const GlobalStateProvider = ({ children }) => {
             return walletsArray; // Return fetched wallets as array
         } catch (error) {
             markStale('wallets');
-            setWallets([]); // Fallback to an empty array in case of error
+            setWallets((prev) => (Array.isArray(prev) ? prev : [])); // nieudane odświeżenie: zostaje ostatnia dobra lista (pusta tylko, gdy nigdy nic nie pobrano)
             return []; // Return empty array instead of throwing
         }
     }, [fetchWithTimeout]);
@@ -447,7 +447,7 @@ export const GlobalStateProvider = ({ children }) => {
             
             if (!response || !response.ok) {
                 markStale('stocks');
-                setStocks([]); // Set fallback immediately
+                setStocks((prev) => (Array.isArray(prev) ? prev : [])); // nieudane odświeżenie: zostaje ostatnia dobra lista (pusta tylko, gdy nigdy nic nie pobrano)
                 return []; // Return empty array instead of throwing
             }
             const data = await response.json();
@@ -459,7 +459,7 @@ export const GlobalStateProvider = ({ children }) => {
             return stocksArray; // Return fetched stocks as array
         } catch (error) {
             markStale('stocks');
-            setStocks([]); // Fallback to an empty array in case of error
+            setStocks((prev) => (Array.isArray(prev) ? prev : [])); // nieudane odświeżenie: zostaje ostatnia dobra lista (pusta tylko, gdy nigdy nic nie pobrano)
             return []; // Return empty array instead of throwing
         }
     }, [fetchWithTimeout]);

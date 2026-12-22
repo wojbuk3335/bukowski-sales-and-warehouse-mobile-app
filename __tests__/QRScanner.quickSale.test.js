@@ -236,6 +236,13 @@ describe('buildQuickSale', () => {
 // nazwę ze struktury cyfr, sprzedaż się zapisywała i przy Dobieraniu robiła korektę. Teraz: alarm i komunikat, bez zapisu.
 jest.mock('../services/scanAlarm', () => ({ playScanAlarm: jest.fn(), preloadScanAlarm: jest.fn() }));
 
+// Testy poniżej są poza blokiem describe - mock serwera z ostatniego testu bloku („brak odpowiedzi”) zostawał aktywny
+beforeEach(async () => {
+  tokenService.authenticatedFetch.mockReset();
+  tokenService.authenticatedFetch.mockImplementation(() => json({}));
+  await AsyncStorage.clear();
+});
+
 test('sprzedaż ciągła: zła cyfra kontrolna = błędny odczyt - alarm, komunikat, NIC nie zapisane', async () => {
   const { playScanAlarm } = require('../services/scanAlarm');
   const utils = await renderQuick();
@@ -252,4 +259,18 @@ test('formularz: zła cyfra kontrolna - nazwa w polu produktu jak zwykle + okien
   await scan(utils, '5685601300003');
   await waitFor(() => expect(utils.getByText(/Błędny odczyt: 5685601300003/)).toBeTruthy()); // okienko błędu
   expect(saveCalls()).toHaveLength(0);
+});
+
+// 22.12.2026: model / kolor / rozmiar spoza słowników nie dostają już zmyślonych nazw „Kod_006 Kolor_12 Rozmiar_300”
+// (po nieudanym pobraniu słowników albo przy złym odczycie) - kod jest nieznany i sprzedaż się nie zapisze
+test('formularz: poprawny kod, ale modelu nie ma w słownikach - „Nie znaleziono produktu”, bez zmyślonej nazwy', async () => {
+  const utils = render(<QRScanner {...props} />);
+  await waitFor(() => expect(utils.getByTestId('camera-view')).toBeTruthy());
+  await scan(utils, '0061230000000'); // suma kontrolna poprawna, model 006 nie istnieje
+  // pole „Sprzedano produkt” to TextInput tylko do odczytu - sprawdzamy wartości wszystkich pól formularza
+  const { TextInput } = require('react-native');
+  const inputValues = () => utils.UNSAFE_getAllByType(TextInput).map((input) => String(input.props.value ?? ''));
+  await waitFor(() => expect(inputValues().some((value) => /Nie znaleziono produktu/.test(value))).toBe(true));
+  expect(inputValues().some((value) => /Kod_006|Kolor_|Rozmiar_/.test(value))).toBe(false);
+  expect(utils.queryByText(/Błędny odczyt/)).toBeNull(); // to nie jest zły odczyt - po prostu nieznany kod
 });

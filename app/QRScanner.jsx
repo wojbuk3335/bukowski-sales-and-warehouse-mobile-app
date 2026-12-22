@@ -152,22 +152,14 @@ const QRScanner = ({ stateData, user, sizes, colors, goods, stocks, users, bags,
         return null;
       }
       
-      // Look up stock (Tow_Opis) from first 3 digits
+      // Model, kolor i rozmiar MUSZĄ być w słownikach - inaczej to nie jest nasza kurtka (zły odczyt albo słowniki
+      // jeszcze niepobrane). Dawniej brakujące części dostawały zmyślone nazwy „Kod_006 Kolor_12 Rozmiar_300” i taka
+      // „kurtka” dawała się sprzedać (22.12.2026). Teraz: null = „Nie znaleziono produktu”, sprzedaż się nie zapisze.
       const stockItem = stocksArray.find(stock => stock.Tow_Kod === stockCode);
-      const stockName = stockItem?.Tow_Opis || `Kod_${stockCode}`;
-      
-      // Look up color (Kol_Opis) from next 2 digits  
       const colorItem = colorsArray.find(color => color.Kol_Kod === colorCode);
-      const colorName = colorItem?.Kol_Opis || `Kolor_${colorCode}`;
-      
-      // Look up size name from next 3 digits
       const sizeItem = sizesArray.find(size => size.Roz_Kod === sizeCode);
-      const sizeName = sizeItem?.Roz_Opis || `Rozmiar_${sizeCode}`;
-      
-      // Build the jacket name with proper fallbacks
-      const jacketName = `${stockName || 'Nieznany'} ${colorName || 'Nieznany'} ${sizeName || 'Nieznany'}`;
-      
-      return jacketName;
+      if (!stockItem?.Tow_Opis || !colorItem?.Kol_Opis || !sizeItem?.Roz_Opis) return null;
+      return `${stockItem.Tow_Opis} ${colorItem.Kol_Opis} ${sizeItem.Roz_Opis}`;
     } catch (error) {
       Logger.error("Error building jacket name from barcode:", error);
       return null;
@@ -214,13 +206,12 @@ const QRScanner = ({ stateData, user, sizes, colors, goods, stocks, users, bags,
         return null;
       }
       
-      // Look up color (Kol_Opis) from positions 4-5
+      // Kolor i torebka muszą być w słownikach (zmyślone „Kolor_12 / Torebka_7” = zły odczyt, nie sprzedajemy; 22.12.2026)
       const colorItem = colorsArray.find(color => color.Kol_Kod === colorCode);
-      const colorName = colorItem?.Kol_Opis || `Kolor_${colorCode}`;
-      
-      // Look up bag name from row number (compare with Torebki_Nr)
+      const colorName = colorItem?.Kol_Opis;
       const bagItem = bagsArray.find(bag => parseInt(bag.Torebki_Nr, 10) === rowNumberInt);
-      const bagName = bagItem?.Torebki_Kod || `Torebka_${rowNumberInt}`;
+      const bagName = bagItem?.Torebki_Kod;
+      if (!colorName || !bagName) return null;
       
       // Build the bag name with color
       const fullBagName = `${bagName} ${colorName}`;
@@ -273,13 +264,12 @@ const QRScanner = ({ stateData, user, sizes, colors, goods, stocks, users, bags,
         return null;
       }
       
-      // Look up color (Kol_Opis) from positions 4-5
+      // Kolor i portfel muszą być w słownikach (zmyślone „Kolor_12 / Portfel_7” = zły odczyt, nie sprzedajemy; 22.12.2026)
       const colorItem = colorsArray.find(color => color.Kol_Kod === colorCode);
-      const colorName = colorItem?.Kol_Opis || `Kolor_${colorCode}`;
-      
-      // Look up wallet name from wallet number (compare with Portfele_Nr)
+      const colorName = colorItem?.Kol_Opis;
       const walletItem = walletsArray.find(wallet => parseInt(wallet.Portfele_Nr, 10) === walletNumberInt);
-      const walletName = walletItem?.Portfele_Kod || `Portfel_${walletNumberInt}`;
+      const walletName = walletItem?.Portfele_Kod;
+      if (!colorName || !walletName) return null;
       
       // Build the wallet name with color
       const fullWalletName = `${walletName} ${colorName}`;
@@ -319,10 +309,11 @@ const QRScanner = ({ stateData, user, sizes, colors, goods, stocks, users, bags,
         return null;
       }
       
-      // Look up color (Kol_Opis) from positions 4-5
+      // Kolor musi być w słowniku (zmyślony „Kolor_12” = zły odczyt, nie sprzedajemy; 22.12.2026)
       const colorItem = colorsArray.find(color => color.Kol_Kod === colorCode);
-      const colorName = colorItem?.Kol_Opis || `Kolor_${colorCode}`;
-      
+      const colorName = colorItem?.Kol_Opis;
+      if (!colorName) return null;
+
       // Fetch product name from remaining products API using productCode
       try {
         const fullUrl = getApiUrl("/excel/remaining-products/get-all-remaining-products");
